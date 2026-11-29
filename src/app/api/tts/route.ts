@@ -12,6 +12,7 @@ export const maxDuration = 45;
 
 export const POST = apiHandler({
   schema: TtsRequestSchema,
+  creditCost: { operation: 'tts' },
   handler: async (body) => {
     const { audios } = await synthesizeSpeech({
       text: body.text,

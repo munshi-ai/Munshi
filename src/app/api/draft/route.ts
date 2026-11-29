@@ -12,6 +12,7 @@ export const maxDuration = 60;
 
 export const POST = apiHandler({
   schema: DraftRequestSchema,
+  creditCost: { operation: 'draft' },
   handler: async (body, ctx, req) =>
     createNdjsonStreamResponse<DraftEvent>(ctx.requestId, req.signal, async (emit) => {
       await streamGenerateDraft(body, emit, req.signal);

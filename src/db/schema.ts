@@ -9,7 +9,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import type { CaseState, Draft, Prefs } from '@/contracts';
+import type { CaseState, CreditUsageEntry, Draft, Prefs } from '@/contracts';
 
 // ── 1. Better Auth Core Tables ───────────────────────────────────────────────
 
@@ -120,3 +120,16 @@ export const cases = pgTable(
     index('cases_user_list_idx').on(t.userId, t.isPinned.desc(), t.updatedAt.desc()),
   ],
 );
+
+export const userCredits = pgTable('user_credits', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  dailyLimit: integer('daily_limit').notNull().default(30),
+  creditsUsedToday: integer('credits_used_today').notNull().default(0),
+  usageDate: text('usage_date').notNull(),
+  isUnlimited: boolean('is_unlimited').notNull().default(false),
+  totalCreditsUsed: integer('total_credits_used').notNull().default(0),
+  recentUsageJson: jsonb('recent_usage_json').$type<CreditUsageEntry[]>().notNull().default([]),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});

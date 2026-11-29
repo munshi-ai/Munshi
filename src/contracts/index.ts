@@ -240,6 +240,7 @@ export type LookupResult = z.infer<typeof LookupResultSchema>;
 
 export const ApiErrorCodeSchema = z.enum([
   "ACCESS_DENIED",
+  "CREDITS_EXHAUSTED",
   "RATE_LIMITED",
   "VALIDATION_FAILED",
   "UNSUPPORTED_LANGUAGE",
@@ -600,3 +601,61 @@ export const UpdateCaseRequestSchema = z.object({
   caseState: CaseStateSchema.nullable().optional(),
 });
 export type UpdateCaseRequest = z.infer<typeof UpdateCaseRequestSchema>;
+
+// ── Credits, Developer Access & BYOK Contracts ─────────────────────────────
+
+export const CreditOperationSchema = z.enum([
+  'understand',
+  'draft',
+  'command',
+  'translate',
+  'stt',
+  'tts',
+  'vision',
+  'recipient',
+]);
+
+export const CreditUsageEntrySchema = z.object({
+  id: z.string(),
+  operation: CreditOperationSchema,
+  cost: z.number().int().nonnegative(),
+  units: z.number().int().positive(),
+  timestamp: z.string(),
+});
+export type CreditUsageEntry = z.infer<typeof CreditUsageEntrySchema>;
+
+export const CreditStatusResponseSchema = z.object({
+  userId: z.string(),
+  userEmail: z.string(),
+  dailyLimit: z.number().int().positive(),
+  creditsUsedToday: z.number().int().nonnegative(),
+  creditsRemaining: z.number().int().nonnegative(),
+  usageDate: z.string(),
+  resetsAt: z.string(),
+  isUnlimited: z.boolean(),
+  totalCreditsUsed: z.number().int().nonnegative(),
+  recentUsage: z.array(CreditUsageEntrySchema),
+});
+export type CreditStatusResponse = z.infer<typeof CreditStatusResponseSchema>;
+
+export const CreditsActionRequestSchema = z.discriminatedUnion('action', [
+  z.object({
+    action: z.literal('redeem_dev_code'),
+    code: z.string().trim().min(6).max(128),
+  }),
+  z.object({
+    action: z.literal('revoke_unlimited'),
+  }),
+]);
+export type CreditsActionRequest = z.infer<typeof CreditsActionRequestSchema>;
+
+export const AiProviderIdSchema = z.enum(['sarvam', 'openai', 'gemini']);
+
+export const ByokConfigSchema = z.object({
+  enabled: z.boolean(),
+  provider: AiProviderIdSchema,
+  apiKey: z.string(),
+  model: z.string().optional(),
+  baseUrl: z.string().optional(),
+});
+export type ByokConfig = z.infer<typeof ByokConfigSchema>;

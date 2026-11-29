@@ -7,6 +7,8 @@ import { sarvamFetch } from './client';
 import type { Segment } from '@/contracts';
 import { getLanguage } from '@/config/languages';
 import { AppError } from '../errors';
+import { resolveActiveAiProvider } from '../ai/registry';
+import { transcribeAudioWithOpenAi } from '../ai/providers/openai';
 
 export interface SarvamSttResponse {
   transcript: string;
@@ -106,6 +108,20 @@ export async function transcribeAudio(
   options: TranscribeAudioOptions,
 ): Promise<{ segments: Segment[]; detectedLang: string }> {
   const { audioBlob, lang } = options;
+
+  const active = resolveActiveAiProvider();
+  if (active.provider === 'openai') {
+    const { transcript } = await transcribeAudioWithOpenAi(audioBlob, lang, active.byok);
+    const detectedLang = lang === 'auto' ? 'en-IN' : lang;
+    return parseSarvamSttResult({ transcript, language_code: detectedLang }, lang);
+  }
+  if (active.provider !== 'sarvam') {
+    throw new AppError(
+      'VALIDATION_FAILED',
+      `Speech-to-text requires a Sarvam AI or OpenAI API key (not supported by ${active.provider}).`,
+    );
+  }
+
   const { audioBuffer, cleanType, ext, langCode, mode, model } =
     await prepareAudioPayload(audioBlob, lang);
 

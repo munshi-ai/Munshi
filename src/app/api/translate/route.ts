@@ -12,6 +12,7 @@ export const maxDuration = 60;
 
 export const POST = apiHandler({
   schema: TranslateRequestSchema,
+  creditCost: { operation: 'translate' },
   handler: async (body, ctx, req) => {
     const accept = req.headers.get('accept') || '';
     if (!accept.includes('application/x-ndjson')) {

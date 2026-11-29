@@ -13,14 +13,17 @@ export const maxDuration = 45;
 
 export const POST = apiHandler({
   schema: RecipientRequestSchema,
+  creditCost: { operation: 'recipient' },
   handler: async (body, ctx) => {
-    // Check daily lookup cap
-    const allowed = await checkDailyLimit(ctx.ip, 'lookups', 1);
-    if (!allowed) {
-      throw new AppError(
-        'RATE_LIMITED',
-        'Daily recipient lookup limit reached for this IP.',
-      );
+    // Check daily lookup cap (server models only)
+    if (!ctx.byok) {
+      const allowed = await checkDailyLimit(ctx.ip, 'lookups', 1);
+      if (!allowed) {
+        throw new AppError(
+          'RATE_LIMITED',
+          'Daily recipient lookup limit reached for this IP.',
+        );
+      }
     }
 
     const result = await lookupRecipient(body.hint, body.clarificationAnswer);

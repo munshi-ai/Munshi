@@ -6,6 +6,7 @@
 // Error codes from the contract
 export type ErrorCode =
   | 'ACCESS_DENIED'
+  | 'CREDITS_EXHAUSTED'
   | 'RATE_LIMITED'
   | 'VALIDATION_FAILED'
   | 'UNSUPPORTED_LANGUAGE'
@@ -24,6 +25,7 @@ export interface ApiErrorBody {
 
 const STATUS_MAP: Record<ErrorCode, number> = {
   ACCESS_DENIED: 403,
+  CREDITS_EXHAUSTED: 402,
   RATE_LIMITED: 429,
   VALIDATION_FAILED: 400,
   UNSUPPORTED_LANGUAGE: 400,
@@ -36,6 +38,7 @@ const STATUS_MAP: Record<ErrorCode, number> = {
 
 const RETRYABLE: Record<ErrorCode, boolean> = {
   ACCESS_DENIED: false,
+  CREDITS_EXHAUSTED: false,
   RATE_LIMITED: true,
   VALIDATION_FAILED: false,
   UNSUPPORTED_LANGUAGE: false,

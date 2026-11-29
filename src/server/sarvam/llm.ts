@@ -7,6 +7,8 @@
 import type { ZodSchema } from 'zod';
 import { sarvamFetch } from './client';
 import { AppError } from '../errors';
+import { getAiContext } from '../ai/context';
+import { getRegisteredLlmAdapter, resolveActiveAiProvider } from '../ai/registry';
 
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant';
@@ -47,7 +49,11 @@ async function makeStreamingChatRequest(options: {
   onPlanning?: () => void;
   onContentDelta?: (delta: string, fullContent: string) => void;
 }): Promise<string> {
-  const apiKey = process.env.SARVAM_API_KEY;
+  const aiCtx = getAiContext();
+  const apiKey =
+    aiCtx?.byok?.provider === 'sarvam' && aiCtx.byok.apiKey.trim()
+      ? aiCtx.byok.apiKey.trim()
+      : process.env.SARVAM_API_KEY;
   if (!apiKey) {
     throw new AppError(
       'INTERNAL',
@@ -224,9 +230,31 @@ export async function callSarvamLlm<T = string>(
     model === 'sarvam-105b' ? Math.max(maxTokens, 4096) : maxTokens;
 
   async function makeRequest(msgs: ChatMessage[], streamCallbacks = false): Promise<string> {
+    const active = resolveActiveAiProvider();
+    if (active.provider !== 'sarvam') {
+      const adapter = getRegisteredLlmAdapter(active.provider);
+      if (!adapter) {
+        throw new AppError('INTERNAL', `No LLM adapter registered for provider '${active.provider}'.`);
+      }
+      return adapter.completeChat(
+        {
+          messages: msgs,
+          temperature,
+          maxTokens: effectiveMaxTokens,
+          model: active.byok?.model || model,
+          signal,
+          onPlanning: streamCallbacks ? onPlanning : undefined,
+          onContentDelta: streamCallbacks ? onContentDelta : undefined,
+        },
+        active.byok,
+      );
+    }
+
+    const effectiveModel = active.byok?.model?.trim() || model;
+
     if (streamCallbacks && (onPlanning || onContentDelta)) {
       return makeStreamingChatRequest({
-        model,
+        model: effectiveModel,
         messages: msgs,
         temperature,
         maxTokens: effectiveMaxTokens,
@@ -244,7 +272,7 @@ export async function callSarvamLlm<T = string>(
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          model,
+          model: effectiveModel,
           messages: msgs,
           temperature,
           max_tokens: effectiveMaxTokens,

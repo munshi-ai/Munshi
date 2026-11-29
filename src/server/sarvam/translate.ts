@@ -7,6 +7,8 @@
  * - Translates disclaimer, never drops it
  */
 import { sarvamFetch } from './client';
+import { callSarvamLlm } from './llm';
+import { resolveActiveAiProvider } from '../ai/registry';
 import type { Draft, DraftBlock } from '@/contracts';
 import { detectScriptLanguage, isTranslateSupported } from '@/config/languages';
 import { AppError } from '../errors';
@@ -100,6 +102,26 @@ export async function translateText(
   // Prevent calling Sarvam with identical source and target codes (which Sarvam rejects with 400)
   if (effectiveSource === targetLang) {
     return text;
+  }
+
+  const active = resolveActiveAiProvider();
+  if (active.provider !== 'sarvam') {
+    return callSarvamLlm<string>({
+      messages: [
+        {
+          role: 'system',
+          content:
+            'You are a professional translator. Translate the user text accurately into the requested target language while preserving all numbers, dates, names, email addresses, and formatting. Return ONLY the translated text without commentary.',
+        },
+        {
+          role: 'user',
+          content: `Source language: ${effectiveSource}\nTarget language: ${targetLang}\n\nText:\n${text}`,
+        },
+      ],
+      temperature: 0.1,
+      maxTokens: 2048,
+      signal,
+    });
   }
 
   const res = await sarvamFetch<SarvamTranslateResponse>(

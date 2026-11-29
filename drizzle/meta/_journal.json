@@ -15,6 +15,13 @@
       "when": 1795957380079,
       "tag": "0001_smooth_smasher",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795958718666,
+      "tag": "0002_brave_tempest",
+      "breakpoints": true
     }
   ]
 }

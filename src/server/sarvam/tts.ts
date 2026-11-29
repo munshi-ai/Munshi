@@ -6,6 +6,8 @@
 import { sarvamFetch } from './client';
 import { getLanguage } from '@/config/languages';
 import { AppError } from '../errors';
+import { resolveActiveAiProvider } from '../ai/registry';
+import { synthesizeSpeechWithOpenAi } from '../ai/providers/openai';
 
 const BULBUL_CHAR_LIMIT = 500;
 
@@ -81,6 +83,17 @@ export async function synthesizeSpeech(
   }
 
   const chunks = chunkTextForTts(text);
+  const active = resolveActiveAiProvider();
+  if (active.provider === 'openai') {
+    return synthesizeSpeechWithOpenAi(chunks.join(' '), active.byok);
+  }
+  if (active.provider !== 'sarvam') {
+    throw new AppError(
+      'VALIDATION_FAILED',
+      `Text-to-speech requires a Sarvam AI or OpenAI API key (not supported by ${active.provider}).`,
+    );
+  }
+
   const rawSpeaker = (voice || langDef.ttsVoice || 'ritu').toLowerCase();
   const speaker = BULBUL_SPEAKERS.has(rawSpeaker) ? rawSpeaker : 'ritu';
 

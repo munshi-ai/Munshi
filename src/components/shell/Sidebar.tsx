@@ -20,6 +20,7 @@ import {
   X,
   Pencil,
   LogIn,
+  Coins,
 } from 'lucide-react';
 
 export const Sidebar: React.FC = () => {
@@ -35,6 +36,8 @@ export const Sidebar: React.FC = () => {
     avatarUrl,
     authStatus,
     authUser,
+    creditStatus,
+    byokConfig,
     savedCases,
     setShowSignInModal,
     prefs,
@@ -294,6 +297,37 @@ export const Sidebar: React.FC = () => {
                     v{draft.version}
                   </span>
                 )}
+              </div>
+            )}
+          </button>
+
+          {/* Credits & API Keys */}
+          <button
+            type="button"
+            onClick={() => router.push(ROUTES.credits)}
+            title="Credits & AI Keys"
+            aria-label="Credits & AI Keys"
+            className={`flex items-center rounded-xl transition-all duration-150 cursor-pointer w-full ${
+              isSidebarExpanded ? 'px-3 py-2.5 gap-3 justify-start' : 'h-10 w-10 justify-center mx-auto'
+            } ${
+              activeView === 'credits'
+                ? 'bg-munshi-accent-soft text-munshi-accent-strong font-semibold'
+                : 'text-munshi-muted hover:bg-munshi-surface-subtle hover:text-munshi-foreground'
+            }`}
+          >
+            <Coins className="h-4.5 w-4.5 shrink-0 stroke-[1.8]" />
+            {isSidebarExpanded && (
+              <div className="flex items-center justify-between flex-1 min-w-0">
+                <span className="text-xs font-medium truncate">Credits</span>
+                <span className="px-1.5 py-0.2 rounded text-[length:calc(10px+var(--munshi-font-offset,1px))] font-semibold bg-munshi-surface-subtle text-munshi-foreground shrink-0">
+                  {byokConfig.enabled && byokConfig.apiKey.trim()
+                    ? 'BYOK'
+                    : creditStatus?.isUnlimited
+                      ? '∞'
+                      : creditStatus
+                        ? `${creditStatus.creditsRemaining} cr`
+                        : '—'}
+                </span>
               </div>
             )}
           </button>
