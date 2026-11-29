@@ -25,9 +25,13 @@ import {
   DELETE as caseDetailDelete,
 } from '../src/app/api/cases/[caseId]/route.ts';
 import { GET as profileGet, PATCH as profilePatch } from '../src/app/api/me/profile/route.ts';
+import { GET as creditsGet, POST as creditsPost } from '../src/app/api/me/credits/route.ts';
 import { setSessionResolverForTesting } from '../src/server/middleware.ts';
 import { setCasesRepoForTesting, type CasesRepository } from '../src/server/db/cases.ts';
 import { setProfileRepoForTesting, type ProfileRepository } from '../src/server/db/profile.ts';
+import { InMemoryCreditsRepo, setCreditsRepoForTesting } from '../src/server/db/credits.ts';
+import { hashAccessCode } from '../src/server/credits.ts';
+import { DAILY_CREDIT_ALLOWANCE, CREDIT_PRICING } from '../src/config/pricing.ts';
 import type { CaseDetail, CaseSummary, ProfileSync } from '../src/contracts/index.ts';
 import { checkRateLimit, checkDailyLimit } from '../src/server/rate-limit.ts';
 import { estimateTokens } from '../src/server/text-budget.ts';
@@ -1211,4 +1215,294 @@ test('POST /api/draft passes attachment manifest and preserves senderProfile gro
       assert.equal(doneFrame.draft.blocks[2].role, 'enclosures');
     },
   );
+});
+
+// ── Credits, Pricing, Daily Refill, Developer Hash & BYOK Tests ──────────────
+
+test('GET /api/me/credits returns initial daily allowance and allows >=2 documents per day', async () => {
+  const userId = 'user_credits_initial';
+  const res = await creditsGet(
+    createRequest('http://localhost:3000/api/me/credits', 'GET', undefined, {
+      'x-test-user-id': userId,
+    }),
+  );
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.dailyLimit, DAILY_CREDIT_ALLOWANCE);
+  assert.equal(data.creditsRemaining, DAILY_CREDIT_ALLOWANCE);
+  assert.equal(data.creditsUsedToday, 0);
+  assert.equal(data.isUnlimited, false);
+  // 2 minimal documents (understand + draft) = 16 credits <= 30
+  const twoMinimalDocs = 2 * (CREDIT_PRICING.understand.cost + CREDIT_PRICING.draft.cost);
+  assert.ok(DAILY_CREDIT_ALLOWANCE >= twoMinimalDocs);
+});
+
+test('Credits: deducts pricing on server model calls, blocks with 402 when exhausted, and refills next UTC day', async () => {
+  const repo = new InMemoryCreditsRepo();
+  setCreditsRepoForTesting(repo);
+
+  try {
+    const userId = 'user_credits_exhaust';
+    // Consume 29 credits (leaving 1 credit)
+    for (let i = 0; i < 5; i++) {
+      const r = await repo.consume(userId, 'u@example.com', 'draft', 1); // 5 * 5 = 25
+      assert.equal(r.allowed, true);
+    }
+    const r2 = await repo.consume(userId, 'u@example.com', 'command', 2); // +4 = 29
+    assert.equal(r2.allowed, true);
+    assert.equal(r2.status.creditsRemaining, 1);
+
+    // Next /api/understand (costs 3) should fail with 402 CREDITS_EXHAUSTED
+    const res = await understandPost(
+      createRequest(
+        'http://localhost:3000/api/understand',
+        'POST',
+        { docTypeId: 'grievance', segments: [], docs: [], inputLang: 'en-IN' },
+        { 'x-test-user-id': userId },
+      ),
+    );
+    assert.equal(res.status, 402);
+    const err = await res.json();
+    assert.equal(err.code, 'CREDITS_EXHAUSTED');
+
+    // Verify next UTC day automatically refills to full dailyLimit
+    const tomorrow = new Date(Date.now() + 86_400_000);
+    const tomorrowStatus = await repo.getStatus(userId, 'u@example.com', tomorrow);
+    assert.equal(tomorrowStatus.creditsRemaining, DAILY_CREDIT_ALLOWANCE);
+    assert.equal(tomorrowStatus.creditsUsedToday, 0);
+  } finally {
+    setCreditsRepoForTesting(null);
+  }
+});
+
+test('Credits: refunds deducted credits when upstream model call fails', async () => {
+  const userId = 'user_credits_refund';
+  await withMockFetch(
+    async () => new Response(JSON.stringify({ error: 'Upstream down' }), { status: 500 }),
+    async () => {
+      const res = await ttsPost(
+        createRequest(
+          'http://localhost:3000/api/tts',
+          'POST',
+          { text: 'Hello world', lang: 'en-IN' },
+          { 'x-test-user-id': userId },
+        ),
+      );
+      assert.equal(res.status, 502);
+    },
+  );
+
+  const statusRes = await creditsGet(
+    createRequest('http://localhost:3000/api/me/credits', 'GET', undefined, {
+      'x-test-user-id': userId,
+    }),
+  );
+  const status = await statusRes.json();
+  assert.equal(status.creditsUsedToday, 0);
+  assert.equal(status.creditsRemaining, DAILY_CREDIT_ALLOWANCE);
+});
+
+test('Developer Unlimited Access: verifies SHA-256 hashed code, rejects invalid codes, and supports revoke', async () => {
+  const userId = 'user_dev_hash_test';
+  const testDevCode = 'TEST-DEV-SECRET-9988';
+  const prevEnv = process.env.DEV_UNLIMITED_CODE_HASHES;
+  process.env.DEV_UNLIMITED_CODE_HASHES = hashAccessCode(testDevCode);
+
+  try {
+    // 1. Invalid code -> 403 ACCESS_DENIED
+    const badRes = await creditsPost(
+      createRequest(
+        'http://localhost:3000/api/me/credits',
+        'POST',
+        { action: 'redeem_dev_code', code: 'WRONG-CODE-123' },
+        { 'x-test-user-id': userId },
+      ),
+    );
+    assert.equal(badRes.status, 403);
+
+    // 2. Valid code -> unlocks unlimited
+    const okRes = await creditsPost(
+      createRequest(
+        'http://localhost:3000/api/me/credits',
+        'POST',
+        { action: 'redeem_dev_code', code: testDevCode },
+        { 'x-test-user-id': userId },
+      ),
+    );
+    assert.equal(okRes.status, 200);
+    const okData = await okRes.json();
+    assert.equal(okData.isUnlimited, true);
+
+    // 3. Revoke -> restores standard daily quota
+    const revokeRes = await creditsPost(
+      createRequest(
+        'http://localhost:3000/api/me/credits',
+        'POST',
+        { action: 'revoke_unlimited' },
+        { 'x-test-user-id': userId },
+      ),
+    );
+    assert.equal(revokeRes.status, 200);
+    const revokeData = await revokeRes.json();
+    assert.equal(revokeData.isUnlimited, false);
+  } finally {
+    if (prevEnv === undefined) {
+      delete process.env.DEV_UNLIMITED_CODE_HASHES;
+    } else {
+      process.env.DEV_UNLIMITED_CODE_HASHES = prevEnv;
+    }
+  }
+});
+
+test('BYOK: bypasses exhausted server credits and routes to OpenAI-compatible & Gemini providers', async () => {
+  const repo = new InMemoryCreditsRepo();
+  setCreditsRepoForTesting(repo);
+
+  try {
+    const userId = 'user_byok_test';
+    // Exhaust all 30 credits
+    await repo.consume(userId, 'u@example.com', 'draft', 6); // 6 * 5 = 30
+    const status = await repo.getStatus(userId, 'u@example.com');
+    assert.equal(status.creditsRemaining, 0);
+
+    // 1. OpenAI-compatible BYOK
+    let calledOpenAiUrl = '';
+    let calledOpenAiAuth = '';
+    await withMockFetch(
+      async (url, init) => {
+        calledOpenAiUrl = url;
+        const headers = new Headers(init?.headers);
+        calledOpenAiAuth = headers.get('authorization') || '';
+        return Response.json({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  intent: 'EDIT',
+                  instruction: 'Edited with OpenAI BYOK.',
+                }),
+              },
+            },
+          ],
+        });
+      },
+      async () => {
+        const res = await commandPost(
+          createRequest(
+            'http://localhost:3000/api/command',
+            'POST',
+            {
+              text: 'Clarify',
+              draft: {
+                caseId: 'c1',
+                docType: 'grievance',
+                lang: 'en-IN',
+                layout: 'letter',
+                tone: { id: 'formal' },
+                blocks: [{ id: 'b1', role: 'body', text: 'Test body', grounding: 'verified', evidenceIds: [] }],
+                version: 1,
+                createdAt: new Date().toISOString(),
+              },
+              case: {
+                caseId: 'c1',
+                docType: 'grievance',
+                docTypeSource: 'user',
+                params: {},
+                inputLang: 'en-IN',
+                segments: [],
+                evidence: [],
+                docs: [],
+                facts: [],
+                missing: [],
+                contacts: [],
+                round: 0,
+              },
+            },
+            {
+              'x-test-user-id': userId,
+              'x-ai-provider': 'openai',
+              'x-ai-api-key': 'sk-user-openai-key',
+              'x-ai-model': 'gpt-4o-mini',
+              'x-ai-base-url': 'https://custom.openai.example/v1',
+            },
+          ),
+        );
+        assert.equal(res.status, 200);
+        const data = await res.json();
+        assert.equal(data.intent, 'EDIT');
+        assert.equal(calledOpenAiUrl, 'https://custom.openai.example/v1/chat/completions');
+        assert.equal(calledOpenAiAuth, 'Bearer sk-user-openai-key');
+      },
+    );
+
+    // 2. Gemini BYOK
+    let calledGeminiUrl = '';
+    await withMockFetch(
+      async (url) => {
+        calledGeminiUrl = url;
+        return Response.json({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      intent: 'EDIT',
+                      instruction: 'Edited with Gemini BYOK.',
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        });
+      },
+      async () => {
+        const res = await commandPost(
+          createRequest(
+            'http://localhost:3000/api/command',
+            'POST',
+            {
+              text: 'Clarify',
+              draft: {
+                caseId: 'c1',
+                docType: 'grievance',
+                lang: 'en-IN',
+                layout: 'letter',
+                tone: { id: 'formal' },
+                blocks: [{ id: 'b1', role: 'body', text: 'Test body', grounding: 'verified', evidenceIds: [] }],
+                version: 1,
+                createdAt: new Date().toISOString(),
+              },
+              case: {
+                caseId: 'c1',
+                docType: 'grievance',
+                docTypeSource: 'user',
+                params: {},
+                inputLang: 'en-IN',
+                segments: [],
+                evidence: [],
+                docs: [],
+                facts: [],
+                missing: [],
+                contacts: [],
+                round: 0,
+              },
+            },
+            {
+              'x-test-user-id': userId,
+              'x-ai-provider': 'gemini',
+              'x-ai-api-key': 'AIzaUserGeminiKey',
+              'x-ai-model': 'gemini-2.5-flash',
+            },
+          ),
+        );
+        assert.equal(res.status, 200);
+        assert.ok(calledGeminiUrl.includes('generativelanguage.googleapis.com'));
+        assert.ok(calledGeminiUrl.includes('AIzaUserGeminiKey'));
+      },
+    );
+  } finally {
+    setCreditsRepoForTesting(null);
+  }
 });

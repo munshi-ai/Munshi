@@ -1362,6 +1362,53 @@ test('Multi-profile helpers & Zustand store: create, edit, select, persist, and 
   }
 });
 
+test('Credits & BYOK: routes resolve /credits and store persists & clears BYOK config', () => {
+  assert.equal(ROUTES.credits, '/credits');
+  assert.equal(resolveViewFromPathname('/credits'), 'credits');
+
+  const g = globalThis as Record<string, unknown>;
+  const prevWindow = g.window;
+  const prevLocalStorage = g.localStorage;
+  const prevSessionStorage = g.sessionStorage;
+  const storeMap = new Map<string, string>();
+  const mockStorage = {
+    getItem: (k: string) => storeMap.get(k) ?? null,
+    setItem: (k: string, v: string) => { storeMap.set(k, v); },
+    removeItem: (k: string) => { storeMap.delete(k); },
+    clear: () => { storeMap.clear(); },
+  };
+  g.window = { localStorage: mockStorage, sessionStorage: mockStorage };
+  g.localStorage = mockStorage;
+  g.sessionStorage = mockStorage;
+
+  try {
+    useMunshiStore.getState().setByokConfig({
+      enabled: true,
+      provider: 'gemini',
+      apiKey: 'AIzaTestKey123',
+      model: 'gemini-2.5-flash',
+    });
+
+    useMunshiStore.getState().rehydrate();
+    const rehydrated = useMunshiStore.getState().byokConfig;
+    assert.equal(rehydrated.enabled, true);
+    assert.equal(rehydrated.provider, 'gemini');
+    assert.equal(rehydrated.apiKey, 'AIzaTestKey123');
+
+    useMunshiStore.getState().clearByokConfig();
+    const cleared = useMunshiStore.getState().byokConfig;
+    assert.equal(cleared.enabled, false);
+    assert.equal(cleared.apiKey, '');
+  } finally {
+    if (prevWindow === undefined) delete g.window;
+    else g.window = prevWindow;
+    if (prevLocalStorage === undefined) delete g.localStorage;
+    else g.localStorage = prevLocalStorage;
+    if (prevSessionStorage === undefined) delete g.sessionStorage;
+    else g.sessionStorage = prevSessionStorage;
+  }
+});
+
 
 
 

@@ -7,6 +7,7 @@
  * - Never logs request payload or response data
  */
 import { AppError } from '../errors';
+import { getAiContext } from '../ai/context';
 
 const SARVAM_BASE_URL = 'https://api.sarvam.ai';
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -20,6 +21,16 @@ export interface SarvamRequestOptions {
 }
 
 function getApiKey(): string {
+  const aiCtx = getAiContext();
+  if (aiCtx?.byok) {
+    if (aiCtx.byok.provider === 'sarvam' && aiCtx.byok.apiKey.trim()) {
+      return aiCtx.byok.apiKey.trim();
+    }
+    throw new AppError(
+      'VALIDATION_FAILED',
+      `This operation requires a Sarvam AI API key (currently using ${aiCtx.byok.provider}).`,
+    );
+  }
   const key = process.env.SARVAM_API_KEY;
   if (!key) {
     throw new AppError(

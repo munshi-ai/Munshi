@@ -5,6 +5,7 @@ import type {
   CaseSummary,
   CommandResult,
   CreateCaseRequest,
+  CreditStatusResponse,
   Doc,
   Draft,
   DraftEvent,
@@ -21,14 +22,27 @@ import { useMunshiStore } from '@/store/useMunshiStore';
 export class MunshiApiClient {
   private static getHeaders(customHeaders: Record<string, string> = {}): Record<string, string> {
     const requestId = `req_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+    const byokHeaders: Record<string, string> = {};
+    const byok = useMunshiStore.getState().byokConfig;
+    if (byok?.enabled && byok.apiKey.trim()) {
+      byokHeaders['X-Ai-Provider'] = byok.provider;
+      byokHeaders['X-Ai-Api-Key'] = byok.apiKey.trim();
+      if (byok.model?.trim()) {
+        byokHeaders['X-Ai-Model'] = byok.model.trim();
+      }
+      if (byok.baseUrl?.trim()) {
+        byokHeaders['X-Ai-Base-Url'] = byok.baseUrl.trim();
+      }
+    }
 
     return {
       'X-Request-Id': requestId,
+      ...byokHeaders,
       ...customHeaders,
     };
   }
 
-  private static async handleResponse<T>(res: Response): Promise<T> {
+  private static async handleResponse<T>(res: Response, refreshCredits = false): Promise<T> {
     if (!res.ok) {
       let err: ApiError;
       try {
@@ -55,11 +69,56 @@ export class MunshiApiClient {
         const store = useMunshiStore.getState();
         store.setAccessDenied(true);
         store.setShowSignInModal(true);
+      } else if (err.code === 'CREDITS_EXHAUSTED') {
+        void useMunshiStore.getState().fetchCreditStatus();
       }
       throw err;
     }
 
+    if (refreshCredits) {
+      void useMunshiStore.getState().fetchCreditStatus();
+    }
+
     return res.json() as Promise<T>;
+  }
+
+  // GET /api/me/credits
+  public static async getCredits(signal?: AbortSignal): Promise<CreditStatusResponse> {
+    const res = await fetch('/api/me/credits', {
+      headers: this.getHeaders(),
+      credentials: 'include',
+      signal,
+    });
+    return this.handleResponse<CreditStatusResponse>(res);
+  }
+
+  // POST /api/me/credits (redeem developer code)
+  public static async redeemDevCode(
+    code: string,
+    signal?: AbortSignal,
+  ): Promise<CreditStatusResponse> {
+    const res = await fetch('/api/me/credits', {
+      method: 'POST',
+      headers: this.getHeaders({ 'Content-Type': 'application/json' }),
+      credentials: 'include',
+      body: JSON.stringify({ action: 'redeem_dev_code', code }),
+      signal,
+    });
+    return this.handleResponse<CreditStatusResponse>(res);
+  }
+
+  // POST /api/me/credits (revoke unlimited)
+  public static async revokeDevUnlimited(
+    signal?: AbortSignal,
+  ): Promise<CreditStatusResponse> {
+    const res = await fetch('/api/me/credits', {
+      method: 'POST',
+      headers: this.getHeaders({ 'Content-Type': 'application/json' }),
+      credentials: 'include',
+      body: JSON.stringify({ action: 'revoke_unlimited' }),
+      signal,
+    });
+    return this.handleResponse<CreditStatusResponse>(res);
   }
 
   // GET /api/health
@@ -98,7 +157,7 @@ export class MunshiApiClient {
       signal,
     });
 
-    return this.handleResponse<{ segments: Segment[] }>(res);
+    return this.handleResponse<{ segments: Segment[] }>(res, true);
   }
 
   // POST /api/vision
@@ -118,7 +177,7 @@ export class MunshiApiClient {
       signal,
     });
 
-    return this.handleResponse<{ jobId: string }>(res);
+    return this.handleResponse<{ jobId: string }>(res, true);
   }
 
   // GET /api/vision/status?jobId=
@@ -232,7 +291,7 @@ export class MunshiApiClient {
       signal,
     });
 
-    return this.handleResponse<CaseState>(res);
+    return this.handleResponse<CaseState>(res, true);
   }
 
   private static async readNdjsonStream<T>(
@@ -392,7 +451,7 @@ export class MunshiApiClient {
       signal,
     });
 
-    return this.handleResponse<CommandResult>(res);
+    return this.handleResponse<CommandResult>(res, true);
   }
 
   // POST /api/translate
@@ -458,7 +517,7 @@ export class MunshiApiClient {
       signal,
     });
 
-    const data = await this.handleResponse<{ audios: string[] }>(res);
+    const data = await this.handleResponse<{ audios: string[] }>(res, true);
     return data.audios || [];
   }
 
@@ -479,7 +538,7 @@ export class MunshiApiClient {
       signal,
     });
 
-    return this.handleResponse<LookupResult>(res);
+    return this.handleResponse<LookupResult>(res, true);
   }
 
   // ── Persistent Cases & Profile ────────────────────────────────────────────

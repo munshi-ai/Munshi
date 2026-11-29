@@ -4,6 +4,7 @@ export type MunshiView =
   | 'editor'
   | 'documents'
   | 'templates'
+  | 'credits'
   | 'profile'
   | 'settings';
 
@@ -12,6 +13,7 @@ export const ROUTES = {
   editor: '/editor',
   documents: '/documents',
   templates: '/templates',
+  credits: '/credits',
   profile: '/profile',
   settings: '/settings',
   draft: (caseId: string): string => `/draft/${encodeURIComponent(caseId)}`,
@@ -25,6 +27,7 @@ export function resolveViewFromPathname(pathname: string): MunshiView {
   if (pathname === '/editor' || pathname.startsWith('/draft/')) return 'editor';
   if (pathname.startsWith('/documents')) return 'documents';
   if (pathname.startsWith('/templates')) return 'templates';
+  if (pathname.startsWith('/credits')) return 'credits';
   if (pathname.startsWith('/profile')) return 'profile';
   if (pathname.startsWith('/settings')) return 'settings';
   return 'home';

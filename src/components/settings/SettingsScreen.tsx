@@ -1,7 +1,10 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { useMunshiStore, type FontScaleOffset } from '@/store/useMunshiStore';
+import { DAILY_CREDIT_ALLOWANCE } from '@/config/pricing';
+import { ROUTES } from '@/lib/routes';
 import { languages, getDictationLanguages, getDocumentLanguages } from '@/config/languages';
 import { TONES } from '@/config/tones';
 import { clearAllSavedDocuments } from '@/lib/documents-storage';
@@ -10,6 +13,7 @@ import {
   Check,
   Sun,
   Moon,
+  Coins,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
@@ -51,6 +55,7 @@ const DROPDOWN_BTN_CLASS =
   'flex w-full items-center justify-between gap-2 rounded-lg border border-munshi-border bg-munshi-surface-subtle/60 px-3 py-1.5 text-xs font-medium text-munshi-foreground hover:bg-munshi-surface-subtle focus:border-munshi-accent focus:outline-none focus:ring-2 focus:ring-munshi-accent/15 transition-colors cursor-pointer';
 
 export const SettingsScreen: React.FC = () => {
+  const router = useRouter();
   const {
     prefs,
     setPrefs,
@@ -62,7 +67,17 @@ export const SettingsScreen: React.FC = () => {
     setEditorViewMode,
     setShowShortcutsModal,
     resetNewCase,
+    authStatus,
+    creditStatus,
+    fetchCreditStatus,
+    byokConfig,
   } = useMunshiStore();
+
+  useEffect(() => {
+    if (authStatus === 'authenticated' && !creditStatus) {
+      void fetchCreditStatus();
+    }
+  }, [authStatus, creditStatus, fetchCreditStatus]);
 
   const [dataCleared, setDataCleared] = useState(false);
 
@@ -319,7 +334,33 @@ export const SettingsScreen: React.FC = () => {
           </SettingsRow>
         </SettingsGroup>
 
-        {/* 3. Workspace Storage */}
+        {/* 3. Credits & AI Models */}
+        <SettingsGroup title="Credits & AI Models">
+          <SettingsRow
+            title="Daily Credits & Own API Key"
+            description={
+              byokConfig.enabled && byokConfig.apiKey.trim()
+                ? `Using your own ${byokConfig.provider.toUpperCase()} API key (server credits not charged).`
+                : creditStatus?.isUnlimited
+                  ? 'Unlimited Access active on this account.'
+                  : authStatus === 'authenticated'
+                    ? `${creditStatus?.creditsRemaining ?? DAILY_CREDIT_ALLOWANCE} / ${creditStatus?.dailyLimit ?? DAILY_CREDIT_ALLOWANCE} credits remaining today (refills daily at 00:00 UTC).`
+                    : `Sign in with Google to receive ${DAILY_CREDIT_ALLOWANCE} daily credits, or configure your own API key.`
+            }
+          >
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => router.push(ROUTES.credits)}
+              className="w-full justify-center gap-1.5 rounded-lg py-1.5 text-xs"
+            >
+              <Coins className="w-3.5 h-3.5" />
+              Manage Credits &amp; Keys
+            </Button>
+          </SettingsRow>
+        </SettingsGroup>
+
+        {/* 4. Workspace Storage */}
         <SettingsGroup title="Workspace Storage">
           <SettingsRow
             title={t('settings.clear_data', prefs.uiLang)}

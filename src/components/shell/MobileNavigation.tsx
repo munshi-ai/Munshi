@@ -10,6 +10,7 @@ import {
   FileEdit,
   Files,
   User,
+  Coins,
 } from 'lucide-react';
 
 export const MobileNavigation: React.FC = () => {
@@ -41,6 +42,12 @@ export const MobileNavigation: React.FC = () => {
       label: 'Docs',
       icon: Files,
       onClick: () => router.push(ROUTES.documents),
+    },
+    {
+      id: 'credits' as const,
+      label: 'Credits',
+      icon: Coins,
+      onClick: () => router.push(ROUTES.credits),
     },
     {
       id: 'profile' as const,

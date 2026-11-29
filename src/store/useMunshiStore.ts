@@ -7,9 +7,11 @@ import {
   type SavedDocument,
 } from '@/lib/documents-storage';
 import type {
+  ByokConfig,
   CaseDetail,
   CaseState,
   CaseSummary,
+  CreditStatusResponse,
   Draft,
   Contact,
   Prefs,
@@ -17,6 +19,7 @@ import type {
   Lang,
   SavedSenderProfile,
 } from '@/contracts';
+import type { MunshiView } from '@/lib/routes';
 import { SELF_PROFILE_ID, generateProfileId } from '@/lib/profiles';
 
 function toCaseSummary(detail: CaseDetail): CaseSummary {
@@ -43,6 +46,7 @@ const LOCAL_STORAGE_ACTIVE_PROFILE_KEY = `munshi_active_profile_${STORE_VERSION}
 const LOCAL_STORAGE_AVATAR_KEY = `munshi_avatar_${STORE_VERSION}`;
 const LOCAL_STORAGE_THEME_KEY = `munshi_theme_${STORE_VERSION}`;
 const LOCAL_STORAGE_FONT_SIZE_KEY = `munshi_font_size_${STORE_VERSION}`;
+const LOCAL_STORAGE_BYOK_KEY = `munshi_byok_${STORE_VERSION}`;
 const LOCAL_STORAGE_SIDEBAR_KEY = `munshi_sidebar_${STORE_VERSION}`;
 const LOCAL_STORAGE_VIEW_MODE_KEY = `munshi_view_mode_${STORE_VERSION}`;
 const ACCESS_CODE_KEY = 'munshi_access_code';
@@ -113,6 +117,8 @@ export interface MunshiStoreState {
   authStatus: AuthStatus;
   isProfileLoaded: boolean;
   showSignInModal: boolean;
+  creditStatus: CreditStatusResponse | null;
+  byokConfig: ByokConfig;
 
   prefs: Prefs;
   userProfile: UserProfile;
@@ -134,7 +140,7 @@ export interface MunshiStoreState {
   error: ApiError | null;
   errorRetryAction: (() => void) | null;
   activePhoneTab: 'capture' | 'document';
-  activeView: 'home' | 'capture' | 'editor' | 'documents' | 'templates' | 'profile' | 'settings';
+  activeView: MunshiView;
   editorViewMode: 'single' | 'side-by-side';
   isPlayingTTS: boolean;
   currentTTSBlockId: string | null;
@@ -150,6 +156,11 @@ export interface MunshiStoreState {
   setShowSignInModal: (show: boolean) => void;
   setAuthSession: (user: AuthUser | null) => void;
   loadCloudData: (query?: string) => Promise<void>;
+  fetchCreditStatus: () => Promise<void>;
+  redeemDevCode: (code: string) => Promise<CreditStatusResponse>;
+  revokeDevUnlimited: () => Promise<CreditStatusResponse>;
+  setByokConfig: (partial: Partial<ByokConfig>) => void;
+  clearByokConfig: () => void;
   signOutUser: () => Promise<void>;
   syncDraftToCloud: (draftToSave?: Draft | null) => Promise<void>;
   renameSavedDraft: (caseId: string, title: string) => Promise<void>;
@@ -426,6 +437,14 @@ function scheduleCloudProfileSave(delayMs = 400): void {
   }, delayMs);
 }
 
+const defaultByokConfig: ByokConfig = {
+  enabled: false,
+  provider: 'sarvam',
+  apiKey: '',
+  model: '',
+  baseUrl: '',
+};
+
 export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
   caseState: null,
   draft: null,
@@ -442,6 +461,8 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
   authStatus: 'loading',
   isProfileLoaded: false,
   showSignInModal: false,
+  creditStatus: null,
+  byokConfig: defaultByokConfig,
 
   prefs: defaultPrefs,
   userProfile: defaultProfile,
@@ -506,6 +527,7 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
         isProfileLoaded: false,
         savedCases: [],
         activeCaseId: null,
+        creditStatus: null,
       });
     }
   },
@@ -514,12 +536,16 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
     if (typeof window === 'undefined' || get().authStatus !== 'authenticated') return;
     try {
       const { MunshiApiClient } = await import('@/lib/api-client');
-      const [casesList, profileData] = await Promise.all([
+      const [casesList, profileData, creditData] = await Promise.all([
         MunshiApiClient.listCases(query),
         query === undefined ? MunshiApiClient.getProfile() : Promise.resolve(null),
+        query === undefined ? MunshiApiClient.getCredits().catch(() => null) : Promise.resolve(null),
       ]);
 
       const updates: Partial<MunshiStoreState> = { savedCases: casesList };
+      if (creditData) {
+        updates.creditStatus = creditData;
+      }
       if (profileData) {
         const hasCloudProfile = Boolean(profileData.userProfile.fullName.trim());
         const nextTheme = hasCloudProfile ? profileData.theme : get().theme;
@@ -560,6 +586,48 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
     } catch (err) {
       console.error('Failed to load cloud data', err);
     }
+  },
+
+  fetchCreditStatus: async () => {
+    if (typeof window === 'undefined' || get().authStatus !== 'authenticated') return;
+    try {
+      const { MunshiApiClient } = await import('@/lib/api-client');
+      const status = await MunshiApiClient.getCredits();
+      set({ creditStatus: status });
+    } catch {
+      // Non-blocking
+    }
+  },
+
+  redeemDevCode: async (code: string) => {
+    const { MunshiApiClient } = await import('@/lib/api-client');
+    const status = await MunshiApiClient.redeemDevCode(code);
+    set({ creditStatus: status });
+    return status;
+  },
+
+  revokeDevUnlimited: async () => {
+    const { MunshiApiClient } = await import('@/lib/api-client');
+    const status = await MunshiApiClient.revokeDevUnlimited();
+    set({ creditStatus: status });
+    return status;
+  },
+
+  setByokConfig: (partial: Partial<ByokConfig>) => {
+    const next: ByokConfig = { ...get().byokConfig, ...partial };
+    writeStorageItem(LOCAL_STORAGE_BYOK_KEY, JSON.stringify(next));
+    set({ byokConfig: next });
+  },
+
+  clearByokConfig: () => {
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.removeItem(LOCAL_STORAGE_BYOK_KEY);
+      } catch {
+        // ignore
+      }
+    }
+    set({ byokConfig: defaultByokConfig });
   },
 
   signOutUser: async () => {
@@ -1467,6 +1535,10 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
     const savedMode = readStorageItem(LOCAL_STORAGE_VIEW_MODE_KEY);
     const editorViewMode: 'single' | 'side-by-side' =
       savedMode === 'side-by-side' ? 'side-by-side' : 'single';
+    const storedByok = readStorageJson<ByokConfig>(LOCAL_STORAGE_BYOK_KEY);
+    const byokConfig: ByokConfig = storedByok
+      ? { ...defaultByokConfig, ...storedByok }
+      : defaultByokConfig;
 
     applyThemeClass(theme);
     applyFontSizeOffset(fontSizeOffset);
@@ -1481,6 +1553,7 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
       fontSizeOffset,
       isSidebarExpanded,
       editorViewMode,
+      byokConfig,
       caseState: session.caseState,
       draft: session.draft,
       draftHistory: session.draft ? [session.draft] : [],

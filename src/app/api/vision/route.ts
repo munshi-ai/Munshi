@@ -2,7 +2,7 @@
  * Document Vision upload route.
  * Validates file type, magic bytes, and PDF page limits before starting OCR job.
  */
-import { formDataHandler } from '@/server/middleware';
+import { chargeCreditsForRequest, formDataHandler } from '@/server/middleware';
 import {
   inspectPdfBeforeUpload,
   startVisionJob,
@@ -53,16 +53,23 @@ export const POST = formDataHandler(async (formData, ctx) => {
   const fileType = validateFileMagic(uint8);
   const pageCount = fileType === 'pdf' ? inspectPdfBeforeUpload(uint8) : 1;
 
-  // Check daily page cap scoped by authenticated userId weighted by pageCount
-  const allowed = await checkDailyLimit(ctx.userId, 'vision', pageCount);
-  if (!allowed) {
-    throw new AppError(
-      'RATE_LIMITED',
-      'Daily document vision processing limit reached.',
-    );
+  // Check daily page cap scoped by authenticated userId weighted by pageCount (server models only)
+  if (!ctx.byok) {
+    const allowed = await checkDailyLimit(ctx.userId, 'vision', pageCount);
+    if (!allowed) {
+      throw new AppError(
+        'RATE_LIMITED',
+        'Daily document vision processing limit reached.',
+      );
+    }
   }
 
-  const { jobId } = await startVisionJob(uint8, file.name, pageCount);
-
-  return Response.json({ jobId });
+  const refund = await chargeCreditsForRequest(ctx, 'vision', pageCount);
+  try {
+    const { jobId } = await startVisionJob(uint8, file.name, pageCount);
+    return Response.json({ jobId });
+  } catch (err) {
+    await refund().catch(() => {});
+    throw err;
+  }
 });

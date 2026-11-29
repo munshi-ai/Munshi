@@ -3,7 +3,7 @@
  * Accepts FormData with audio blob and lang code (or 'auto').
  * Returns timestamped Segment[].
  */
-import { formDataHandler } from '@/server/middleware';
+import { chargeCreditsForRequest, formDataHandler } from '@/server/middleware';
 import { transcribeAudio } from '@/server/sarvam/stt';
 import { AppError } from '@/server/errors';
 
@@ -26,10 +26,16 @@ export const POST = formDataHandler(async (formData, ctx) => {
     return Response.json({ segments: [] });
   }
 
-  const { segments } = await transcribeAudio({
-    audioBlob: audioFile,
-    lang,
-  });
+  const refund = await chargeCreditsForRequest(ctx, 'stt', 1);
+  try {
+    const { segments } = await transcribeAudio({
+      audioBlob: audioFile,
+      lang,
+    });
 
-  return Response.json({ segments });
+    return Response.json({ segments });
+  } catch (err) {
+    await refund().catch(() => {});
+    throw err;
+  }
 });
