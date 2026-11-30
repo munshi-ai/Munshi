@@ -12,6 +12,24 @@
 
 ---
 
+## Quick Start (One-Command Docker Startup)
+
+Start Munshi and its PostgreSQL database with **one command** — **no `.env` file and no API keys required**:
+
+```bash
+git clone https://github.com/munshi-ai/Munshi.git
+cd Munshi
+docker compose up --build
+```
+
+Once running, open **[http://localhost:3000](http://localhost:3000)** (exposed via `3000:3000` in [`docker-compose.yml`](docker-compose.yml)).
+
+- **Zero-config startup:** PostgreSQL starts automatically, the database schema is pushed on boot ([`scripts/docker-entrypoint.sh`](scripts/docker-entrypoint.sh)), and the full Munshi UI (Studio Home, Templates, Settings, Profile, Editor) loads immediately.
+- **No secret keys needed to run:** Any feature that depends on external API keys (`GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`, `SARVAM_API_KEY`, `SEARCH_API_KEY`) displays a clear **"API key not set"** message until configured.
+- **Optional environment variables:** See [`.env.example`](.env.example) for placeholder values if you want to enable Google OAuth, Sarvam AI, or recipient search.
+
+---
+
 ## Demo & Screenshots
 
 [![Munshi Demo Video](https://img.youtube.com/vi/PKKM2zqMgCw/maxresdefault.jpg)](https://youtu.be/PKKM2zqMgCw)
@@ -49,35 +67,23 @@ It decouples **dictation language**, **document language**, **tone**, and **layo
 
 ---
 
-## Getting Started
+## Local Development (Without Docker App Container)
 
-### Option 1: Docker Compose (Recommended — One Command, No `.env` Required)
+If you prefer running Next.js directly on Node.js instead of the one-command `docker compose up --build` setup above:
 
-You can start Munshi and its PostgreSQL database immediately without creating a `.env` file or providing API keys:
-
-```bash
-git clone https://github.com/harsh-aghara/Munshi.git
-cd Munshi
-docker compose up --build
-```
-
-Open [http://localhost:3000](http://localhost:3000). The main studio, templates, settings, and multilingual UI load immediately; features that require external credentials (`GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, `SARVAM_API_KEY`, `SEARCH_API_KEY`) display a clear "key not set" notice until configured.
-
-### Option 2: Local Node.js Development
-
-#### Prerequisites
+### Prerequisites
 
 - **Node.js**: `>= 22.12.0`
 - **PostgreSQL**: Local Postgres (`docker compose up postgres -d`) or Neon
-- **Optional API Keys** (copy `.env.example` to `.env.local` to enable cloud auth and AI endpoints):
+- **Optional API Keys** (copy [`.env.example`](.env.example) to `.env.local` to enable cloud auth and AI endpoints):
   - `SARVAM_API_KEY` from [Sarvam AI](https://www.sarvam.ai/)
   - `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` for Google sign-in
   - `SEARCH_API_KEY` (Tavily, Serper, or Brave) for recipient contact lookup
 
-#### Setup
+### Setup
 
 ```bash
-git clone https://github.com/harsh-aghara/Munshi.git
+git clone https://github.com/munshi-ai/Munshi.git
 cd Munshi
 cp .env.example .env.local
 npm install
