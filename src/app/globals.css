@@ -254,9 +254,59 @@ html.dark body {
 
 /* Print stylesheet for A4 document output */
 @media print {
+  @page {
+    size: A4;
+    margin: 18mm 20mm;
+  }
+
+  :root,
+  html.dark,
+  .dark,
+  #munshi-document-preview {
+    --color-munshi-bg: #ffffff !important;
+    --color-munshi-surface: #ffffff !important;
+    --color-munshi-surface-subtle: #f5f5f5 !important;
+    --color-munshi-foreground: #000000 !important;
+    --color-munshi-muted: #222222 !important;
+    --color-munshi-border: #d4d4d4 !important;
+    --color-munshi-border-subtle: #d4d4d4 !important;
+  }
+
+  html,
   body {
-    background: white !important;
-    color: black !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* Break out of full-viewport flex/scroll shells so top/bottom of page 1 never clips */
+  body > div,
+  body > div > div,
+  #editor-workspace,
+  #editor-workspace > div,
+  #editor-workspace .overflow-y-auto,
+  #editor-workspace .overflow-hidden,
+  #document-panel,
+  main {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+    transform: none !important;
+    background: #ffffff !important;
   }
 
   /* Hide application chrome, rail, toolbars, dialogs, buttons */
@@ -277,53 +327,78 @@ html.dark body {
     display: none !important;
   }
 
-  #document-panel,
-  #editor-workspace,
-  main {
-    width: 100% !important;
-    max-width: 100% !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    border: none !important;
-    box-shadow: none !important;
-    overflow: visible !important;
-    background: white !important;
-  }
-
   #munshi-document-preview,
   .document-sheet {
     box-shadow: none !important;
     border: none !important;
+    border-radius: 0 !important;
     padding: 0 !important;
     margin: 0 !important;
     width: 100% !important;
     max-width: 100% !important;
-    background: white !important;
+    min-height: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    font-size: 11pt !important;
+    line-height: 1.55 !important;
+  }
+
+  #munshi-document-preview *,
+  .document-sheet * {
+    color: #000000 !important;
+    opacity: 1 !important;
+  }
+
+  #munshi-document-preview p,
+  .document-sheet p {
+    orphans: 3;
+    widows: 3;
   }
 
   .layout-letter {
-    padding: 2cm !important;
+    padding: 0 !important;
     font-size: 11pt !important;
-    line-height: 1.5 !important;
+    line-height: 1.55 !important;
   }
 
   .layout-email {
-    padding: 1.5cm !important;
-    border: 1px solid #ddd !important;
-    border-radius: 4px !important;
+    padding: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    font-size: 11pt !important;
+    line-height: 1.55 !important;
   }
 
   .layout-prose {
-    padding: 2cm !important;
+    padding: 0 !important;
+    font-size: 11pt !important;
     line-height: 1.6 !important;
     text-align: justify !important;
   }
 
   .layout-verse {
-    padding: 3cm 2cm !important;
+    padding: 1.5cm 1cm !important;
     text-align: center !important;
-    font-size: 13pt !important;
-    line-height: 2 !important;
+    font-size: 12.5pt !important;
+    line-height: 1.9 !important;
+  }
+
+  .layout-letter > div:first-child,
+  .layout-letter > div > div,
+  .layout-prose > div:first-child,
+  .layout-prose > div > div,
+  .layout-verse > div {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .layout-letter > div:nth-child(2),
+  .layout-prose > div:nth-child(2) {
+    break-inside: auto;
+    page-break-inside: auto;
   }
 
   .page-break {

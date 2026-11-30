@@ -19,6 +19,7 @@ import { getDocTypeById } from '@/config/doctypes';
 import { getLanguageByCode } from '@/config/languages';
 import { getTonesForCategory, isToneAllowedForType } from '@/config/tones';
 import {
+  buildSafeDownloadFilename,
   getDraftTitle,
   getUnfilledBlankSlots,
 } from '@/lib/document-blocks';
@@ -147,8 +148,43 @@ export const EditorWorkspace: React.FC = () => {
   };
 
   const executePrint = () => {
-    if (typeof window !== 'undefined') window.print();
+    if (typeof window === 'undefined') return;
+    const prevTitle = document.title;
+    if (draft) {
+      const dynamicName = buildSafeDownloadFilename(draft).replace(/\.pdf$/i, '');
+      if (dynamicName) {
+        document.title = dynamicName;
+      }
+    }
+    const restoreTitle = () => {
+      document.title = prevTitle;
+      window.removeEventListener('afterprint', restoreTitle);
+    };
+    window.addEventListener('afterprint', restoreTitle);
+    window.print();
+    setTimeout(restoreTitle, 1000);
   };
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !draft) return;
+    let prevTitle = document.title;
+    const onBeforePrint = () => {
+      prevTitle = document.title;
+      const dynamicName = buildSafeDownloadFilename(draft).replace(/\.pdf$/i, '');
+      if (dynamicName) {
+        document.title = dynamicName;
+      }
+    };
+    const onAfterPrint = () => {
+      document.title = prevTitle;
+    };
+    window.addEventListener('beforeprint', onBeforePrint);
+    window.addEventListener('afterprint', onAfterPrint);
+    return () => {
+      window.removeEventListener('beforeprint', onBeforePrint);
+      window.removeEventListener('afterprint', onAfterPrint);
+    };
+  }, [draft]);
 
   const initiateExportAction = (action: ExportActionType, immediate: () => void) => {
     if (unfilledSlots.length > 0) {

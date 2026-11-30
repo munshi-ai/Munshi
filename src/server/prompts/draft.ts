@@ -86,18 +86,18 @@ function buildLayoutSpecification(layout: string): string {
 - subject: Specific, scannable one-line subject summarizing purpose and key reference/role (do NOT include a leading "Subject:" prefix).
 - salutation: Address the recipient directly by name/title when known from facts, recipient details, or attachments (e.g., "Dear Dr. Verma," or "Dear Priya Sharma,"); if no person is named, address the specific role/team (e.g., "Dear Hiring Manager," or "Dear Admissions Committee,").
 - body: Multiple well-structured, in-depth paragraphs (opening purpose, thorough elaboration of all relevant facts/dates/references/qualifications, and clear next steps/call-to-action).
-- closing: Professional sign-off (e.g., "Sincerely," or "Best regards,") followed on a new line by the Sender's Full Name, and below the name any relevant grounded signature details (role/title, organization/institution, phone number, email address). Never leave just the sign-off without the sender's name and details below it.`;
+- closing: Professional sign-off (e.g., "Sincerely," or "Best regards,") followed on a new line by the Sender's Full Name, and below the name ONLY contextually relevant signature details (such as designation/role and organization/institution for professional or academic emails, or phone number when a callback is helpful). Never leave just the sign-off without the sender's name, never include the sender's own email address in an email signature (the email "From:" header already provides it, unless an alternate reply email is explicitly requested), and omit postal/residential address unless the matter physically requires it (e.g., delivery/utility location). For warm/personal notes (e.g., thank-you), sign-off + name alone is best.`;
   }
 
   if (layout === 'letter') {
     return `Layout 'letter' (strict block standards):
-- sender: Sender's Full Name on the first line, followed on separate lines by relevant designation/ID (if any), residential/office address, phone number, and email address (only grounded details; no recipient info).
+- sender: Sender's Full Name on the first line, followed on separate lines ONLY by grounded details appropriate to this letter's purpose (e.g., relevant designation/organization/ID, residential/office address for formal postal or official correspondence, and phone/email if a reply channel is needed). Omit profile fields that are irrelevant to the letter's context.
 - date: Properly formatted date (use Default Date unless user specifies another date).
 - recipient: Formal addressee block starting with "To," (or target-language equivalent), followed on separate lines by: (a) Recipient Person's Name and/or Official Designation/Title when known, (b) Department/Division (if known), (c) Organization/Office Name, and (d) Office Location/Address (only if verified/stated).
 - subject: Concise, formal one-line subject summarizing the exact purpose and primary reference/ID (do NOT include a leading "Subject:" prefix).
 - salutation: Formal salutation addressed to the recipient by name/title when known (e.g., "Dear Mr./Ms. <Name>," or "Respected <Name/Designation>,"), or "Respected Sir/Madam," when unnamed.
 - body: Multiple in-depth, logically ordered paragraphs (or heading + body sections for complex matters) covering: opening purpose with key identifiers, thorough chronological facts/evidence, and specific action/resolution requested.
-- closing: Formal sign-off (e.g., "Yours faithfully," or "Yours sincerely,") followed on a new line by the Sender's Full Name, and below the name relevant sender details (designation/title, phone number, email, or reference ID if appropriate). Never leave just "Yours faithfully," without the sender's name and details below it.
+- closing: Formal sign-off (e.g., "Yours faithfully," or "Yours sincerely,") followed on a new line by the Sender's Full Name, and at most a relevant designation/title or ID if appropriate. Never leave just "Yours faithfully," without the sender's name below it, and do NOT repeat the postal address, phone number, or email address in 'closing' when they are already present in the top 'sender' block.
 - enclosures: Include only when documents are attached or explicitly referenced as enclosed; list each enclosed document clearly on numbered lines (do NOT include a leading "Enclosures:" prefix).`;
   }
 
@@ -105,13 +105,13 @@ function buildLayoutSpecification(layout: string): string {
     return `Layout 'verse' (strict block standards):
 - title: Evocative title matching the theme and tone.
 - stanza: Well-crafted stanza blocks preserving intentional line breaks (\\n) and meter/form.
-- closing: Optional poet/sender attribution only if specified.`;
+- closing: Optional poet/sender attribution (name only) if specified; never include email, phone, or postal address.`;
   }
 
   return `Layout 'prose' (strict block standards):
 - title: Clear, formal, descriptive title appropriate to the document type.
 - heading & body: Organize into thorough, well-structured sections using heading and body blocks (or multi-paragraph body blocks for continuous prose/essays/stories), covering all relevant facts and context in depth without filler.
-- closing: Include a closing sign-off with sender/speaker name when appropriate (e.g., speeches or greetings with a named sender).`;
+- closing: Include a closing sign-off with sender/speaker name only when appropriate to the genre (e.g., speeches or greetings); never append personal contact details (email, phone, postal address) in prose documents.`;
 }
 
 export function buildDraftPrompt(options: {
@@ -178,7 +178,7 @@ ${toneInstruction}
 RULES:
 1. Document Voice (Never Echo Commands): Write strictly in the document's own finished, natural voice (e.g., first-person applicant/sender for letters/applications). Treat briefs, transcripts, and edit instructions strictly as directions ABOUT what to write or change—NEVER copy or paraphrase meta-commands (such as "should be updated to", "update X to Y", "change the date", "put X in enclosures", "write that...") into the prose. Integrate details organically into the right block (e.g., 'date', 'sender', 'recipient', 'subject', 'body', 'closing', 'enclosures').
 2. Completeness, Depth & Precision: Populate EVERY applicable block in depth and to the highest professional standard. Include ALL relevant established facts (recipient name/"to whom", sender name & signature details below the closing, dates, reference/account/invoice numbers, amounts, and key grounds) in their proper blocks—never omit them. Conversely, keep every block clean and purposeful: do NOT dump superfluous, off-topic, or unnecessary details into a block where they do not belong.
-3. Grounding & Relevance: Rely only on established facts, source inputs, edit instructions, and verified contacts. Never invent phone numbers, emails, IDs, dates, or amounts, and include only details relevant to this document's purpose.
+3. Grounding & Selective Sender Profile Use: Rely only on established facts, source inputs, edit instructions, and verified contacts. Never invent phone numbers, emails, IDs, dates, or amounts. Treat the Sender Profile strictly as a pool of available facts—never dump every profile field into every document; include ONLY the profile fields that are genuinely relevant, non-redundant, and standard for the document's medium and type (e.g., omit the sender's email address in an email signature, omit postal addresses in emails/prose/creative pieces, and avoid duplicating header contact info in a formal letter's closing).
 4. Recipient & Enclosures: Format recipient using only verified or explicitly stated person name, designation, organization, department, location, and contact details. Never copy or infer the recipient's city or address from the sender's residential address; omit unknown location lines. Include an 'enclosures' block only when documents are attached or explicitly referenced as enclosed.
 5. Return ONLY valid JSON: { "blocks": [{ "role": string, "text": string, "evidenceSnippet"?: string }] }`;
 
@@ -267,7 +267,7 @@ RULES:
       .map(([k, val]) => `- ${k}: ${String(val).trim()}`);
     if (profileLines.length > 0) {
       userParts.push(
-        `SENDER PROFILE (Use for 'sender' details only when writing for self and no other sender is specified):\n${profileLines.join('\n')}`,
+        `SENDER PROFILE (Available pool of sender details when writing for self and no other sender is specified; select ONLY the fields relevant and non-redundant for this document type and medium—never dump every field):\n${profileLines.join('\n')}`,
       );
     }
   }

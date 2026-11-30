@@ -158,6 +158,39 @@ export const UnderstandLlmOutputSchema = z.preprocess((val) => {
       };
     }
 
+    // Sanitize and normalize recipientHint so partial/empty objects never fail strict validation
+    if (obj.recipientHint !== undefined) {
+      if (!obj.recipientHint || typeof obj.recipientHint !== 'object') {
+        delete obj.recipientHint;
+      } else {
+        const rh = obj.recipientHint as Record<string, unknown>;
+        const cleanStr = (v: unknown) =>
+          typeof v === 'string' && v.trim().length > 0 ? v.trim() : undefined;
+        const name = cleanStr(rh.name);
+        const designation = cleanStr(rh.designation);
+        const dept = cleanStr(rh.dept);
+        const location = cleanStr(rh.location);
+        const org = cleanStr(rh.org) || name || designation || dept || cleanStr(rh.raw);
+        const rawParts = Array.from(
+          new Set([name, designation, dept, org, location].filter(Boolean)),
+        );
+        const raw = cleanStr(rh.raw) || rawParts.join(', ');
+
+        if (!org && !raw) {
+          delete obj.recipientHint;
+        } else {
+          obj.recipientHint = {
+            raw: raw || org!,
+            org: org || raw!,
+            ...(name ? { name } : {}),
+            ...(designation ? { designation } : {}),
+            ...(dept ? { dept } : {}),
+            ...(location ? { location } : {}),
+          };
+        }
+      }
+    }
+
     return obj;
   }
   return val;
@@ -230,8 +263,8 @@ RULES:
 2. Extraction & Multi-Document Synthesis: Treat all attached documents together with speech/brief as one unified case context—correlate IDs, dates, amounts, and parties across multiple attachments (e.g. a bill + a payment receipt or prior notice). Extract ALL relevant, concrete entities concisely into "extractedFacts" (including sender name/contact/IDs, recipient person name/designation/organization, dates, reference/account/invoice numbers, amounts, and specific issues/requests) without dumping superfluous prose or irrelevant noise into a fact value. Preserve technical acronyms and proper names accurately, never convert durations (e.g., "20 days") into calendar dates, and ensure every fact's "evidenceSnippet" is a verbatim substring from the provided inputs (or sender profile / user answers).
 3. Corrections vs Conflicts: When the user revises an earlier detail chronologically, keep the latest value with status="corrected" and set "previousValue". Use status="conflict" with "conflictAlternatives" only when distinct sources contradict on the same attribute.
 4. Smart Inference & Sender Profile: When <sender_profile> is provided, use it as the default sender identity unless the user specifies they are writing on someone else's behalf. Extract any named recipient person ("name") and title/role ("designation") alongside "org", "dept", and "location" in "recipientHint". When user speech/brief is terse or empty alongside attachments, infer "detectedDocTypeId" and "recipientHint" directly from the attached documents.
-5. Missing Facts (Situation-Aware, Minimal Friction): Before asking any question, verify the detail is genuinely absent from ALL sources (user speech/brief, every attached document, <sender_profile>, and web context). NEVER ask for name, address, email, phone, IDs, dates, or amounts already present in any attachment or <sender_profile>, and never ask for optional polish details. Return [] whenever available context already suffices (or for creative writing). Only ask high-leverage, genuinely missing questions needed to make THIS document actionable, written naturally in the user's input language stated below.
-6. Entities & Search Context: When verified search context is supplied, ground official organization names, designations, and facts against it and reflect the official entity (and any named recipient person/designation) in "recipientHint". Do not infer or fabricate a recipient location from the sender's home address.
+5. Missing Facts (Situation-Aware, Web-First, Minimal Friction): Before asking any question, verify the detail is genuinely absent from ALL sources (user speech/brief, every attached document, <sender_profile>, AND verified web search context). NEVER ask for name, address, email, phone, IDs, dates, or amounts already present in any attachment or <sender_profile>, and NEVER ask for public/institutional facts (such as an authority/HOD/officer's current name, official designation, department email, office address, or public policy) when resolved in verified web search context. Only ask a follow-up question in "missingFacts" if the detail is personal/private to the user OR if web search data is missing, conflicting, or uncertain. Return [] whenever available context already suffices (or for creative writing). Write all questions naturally in the user's input language stated below.
+6. Entities & Search Context: When verified search context is supplied (especially live official page excerpts), ground official organization names, designations, and facts against it and reflect the current official entity (and any named current recipient person/designation) in "recipientHint" and "extractedFacts". If live official pages and older snippets differ on who holds a role, prefer the live official page / most recent source. Do not infer or fabricate a recipient location from the sender's home address.
 
 Return ONLY valid JSON:
 {

@@ -1310,6 +1310,7 @@ test('Prompts enforce structured recipient name/designation, full closing signat
   });
 
   assert.match(emailSys, /Never leave just the sign-off without the sender's name/);
+  assert.match(emailSys, /Never include the sender's own email address in an email signature/i);
   assert.match(emailSys, /Address the recipient directly by name\/title when known/);
   assert.match(emailSys, /Structure: \(1\) Opening naming the exact position/);
 });
@@ -1337,4 +1338,35 @@ test('buildPdfFromJpegPages produces a valid multi-page PDF 1.4 binary with exac
   assert.ok(startxrefMatch, 'Must contain startxref offset');
   const xrefOffset = Number(startxrefMatch![1]);
   assert.equal(ascii.slice(xrefOffset, xrefOffset + 4), 'xref');
+});
+
+test('UnderstandLlmOutputSchema & WebSearchPlanSchema normalize partial/null fields safely', async () => {
+  const { UnderstandLlmOutputSchema } = await import('../src/server/prompts/understand.ts');
+  const { WebSearchPlanSchema } = await import('../src/server/search/planner.ts');
+
+  const emptyHintParsed = UnderstandLlmOutputSchema.parse({
+    detectedDocTypeId: 'general_email',
+    extractedFacts: [],
+    missingFacts: [],
+    recipientHint: {},
+  });
+  assert.equal(emptyHintParsed.recipientHint, undefined);
+
+  const partialHintParsed = UnderstandLlmOutputSchema.parse({
+    detectedDocTypeId: 'internship_email',
+    extractedFacts: [],
+    missingFacts: [],
+    recipientHint: { name: 'Dr. Sanjeev Sharma', designation: 'HOD CSE', dept: null },
+  });
+  assert.equal(partialHintParsed.recipientHint?.org, 'Dr. Sanjeev Sharma');
+  assert.equal(partialHintParsed.recipientHint?.raw, 'Dr. Sanjeev Sharma, HOD CSE');
+  assert.equal(partialHintParsed.recipientHint?.dept, undefined);
+
+  const planParsed = WebSearchPlanSchema.parse({
+    needsSearch: true,
+    queries: ['IIIT Pune CSE HOD current'],
+    targetEntity: null,
+  });
+  assert.equal(planParsed.needsSearch, true);
+  assert.equal(planParsed.targetEntity, undefined);
 });
