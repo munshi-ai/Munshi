@@ -2,6 +2,7 @@
 
 import React, { useEffect } from 'react';
 import { AlertCircle } from 'lucide-react';
+import { Portal } from '@/components/ui/Portal';
 
 export type ExportActionType = 'print' | 'download' | 'send';
 
@@ -42,7 +43,8 @@ export const UnfilledSlotsModal: React.FC<UnfilledSlotsModalProps> = ({
   const remainingCount = slots.length - visibleSlots.length;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-in fade-in duration-150">
+    <Portal>
+      <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-in fade-in duration-150">
       <div
         role="dialog"
         aria-modal="true"
@@ -101,6 +103,7 @@ export const UnfilledSlotsModal: React.FC<UnfilledSlotsModalProps> = ({
           </button>
         </div>
       </div>
-    </div>
+      </div>
+    </Portal>
   );
 };

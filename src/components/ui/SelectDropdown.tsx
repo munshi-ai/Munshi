@@ -55,18 +55,19 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
   const calculatePosition = useCallback(() => {
     if (!buttonRef.current) return null;
     const rect = buttonRef.current.getBoundingClientRect();
-    const spaceBelow = window.innerHeight - rect.bottom;
+    const bottomInset = window.innerWidth < 768 ? 72 : 0;
+    const spaceBelow = Math.max(0, window.innerHeight - bottomInset - rect.bottom);
     const spaceAbove = rect.top;
     const shouldFlip =
       menuPlacement === 'top'
         ? true
         : menuPlacement === 'bottom'
-        ? false
+        ? spaceBelow < 150 && spaceAbove > spaceBelow
         : spaceBelow < 200 && spaceAbove > spaceBelow;
 
     const pos: React.CSSProperties = {
       position: 'fixed',
-      zIndex: 50,
+      zIndex: 70,
       minWidth: Math.max(rect.width, 180),
     };
 
@@ -191,7 +192,7 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
         <Portal>
           {/* Transparent Backdrop to close */}
           <div
-            className="fixed inset-0 z-50 bg-transparent"
+            className="fixed inset-0 z-[69] bg-transparent"
             onClick={() => setIsOpen(false)}
           />
 

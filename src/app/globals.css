@@ -254,9 +254,41 @@ html.dark body {
 
 /* Print stylesheet for A4 document output */
 @media print {
+  @page {
+    size: A4;
+    margin: 1.4cm;
+  }
+
+  html,
   body {
-    background: white !important;
-    color: black !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  /* Release viewport-locked flex/scroll containers so multi-page documents never clip */
+  body > div,
+  main,
+  #editor-workspace,
+  #document-panel,
+  .h-screen,
+  .h-dvh,
+  .min-h-dvh,
+  .h-full,
+  .overflow-hidden,
+  .overflow-y-auto,
+  .overflow-x-hidden,
+  .overflow-x-clip {
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    position: static !important;
   }
 
   /* Hide application chrome, rail, toolbars, dialogs, buttons */
@@ -280,14 +312,14 @@ html.dark body {
   #document-panel,
   #editor-workspace,
   main {
+    display: block !important;
     width: 100% !important;
     max-width: 100% !important;
     margin: 0 !important;
     padding: 0 !important;
     border: none !important;
     box-shadow: none !important;
-    overflow: visible !important;
-    background: white !important;
+    background: #ffffff !important;
   }
 
   #munshi-document-preview,
@@ -298,32 +330,53 @@ html.dark body {
     margin: 0 !important;
     width: 100% !important;
     max-width: 100% !important;
-    background: white !important;
+    min-height: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  /* Force crisp pure-black ink on all document text regardless of theme or muted classes */
+  #munshi-document-preview *,
+  .document-sheet * {
+    color: #000000 !important;
+    opacity: 1 !important;
+    background-color: transparent !important;
+    text-shadow: none !important;
   }
 
   .layout-letter {
-    padding: 2cm !important;
+    padding: 0.4cm !important;
     font-size: 11pt !important;
-    line-height: 1.5 !important;
+    line-height: 1.55 !important;
   }
 
   .layout-email {
-    padding: 1.5cm !important;
-    border: 1px solid #ddd !important;
+    overflow: visible !important;
+    padding: 0.5cm !important;
+    border: 1px solid #444444 !important;
     border-radius: 4px !important;
   }
 
   .layout-prose {
-    padding: 2cm !important;
+    padding: 0.4cm !important;
     line-height: 1.6 !important;
     text-align: justify !important;
   }
 
   .layout-verse {
-    padding: 3cm 2cm !important;
+    padding: 1.5cm 0.5cm !important;
     text-align: center !important;
     font-size: 13pt !important;
     line-height: 2 !important;
+  }
+
+  p,
+  blockquote,
+  pre {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 
   .page-break {

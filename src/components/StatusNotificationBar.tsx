@@ -19,6 +19,7 @@ export const StatusNotificationBar: React.FC = () => {
     showCustomTypeModal,
     showShortcutsModal,
     showProfileModal,
+    showSignInModal,
   } = useMunshiStore();
 
   // Suppress all global status bars when a modal is open so status never leaks or dims behind modals
@@ -27,7 +28,8 @@ export const StatusNotificationBar: React.FC = () => {
     !!showLangChangeDialog ||
     showCustomTypeModal ||
     showShortcutsModal ||
-    showProfileModal;
+    showProfileModal ||
+    showSignInModal;
 
   if (isAnyModalOpen) return null;
 
