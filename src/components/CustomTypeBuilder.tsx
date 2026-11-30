@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { useMunshiStore } from '@/store/useMunshiStore';
+import { Portal } from '@/components/ui/Portal';
 import { MunshiApiClient } from '@/lib/api-client';
 import { VoiceRecorder, formatTime } from '@/lib/audio';
 import { t } from '@/lib/i18n';
@@ -211,7 +212,8 @@ export const CustomTypeBuilder: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 modal-backdrop">
+    <Portal>
+      <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 modal-backdrop">
       <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl border border-munshi-200">
         <div className="flex items-center justify-between pb-3 border-b border-slate-100">
           <div className="flex items-center gap-2">
@@ -390,6 +392,7 @@ export const CustomTypeBuilder: React.FC = () => {
           </div>
         )}
       </div>
-    </div>
+      </div>
+    </Portal>
   );
 };
