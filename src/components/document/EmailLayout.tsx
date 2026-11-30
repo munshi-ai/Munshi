@@ -36,7 +36,7 @@ export const EmailLayout: React.FC<EmailLayoutProps> = ({
   return (
     <div className="layout-email w-full rounded-[4px] border border-munshi-border bg-munshi-surface overflow-hidden shadow-2xs">
       {/* Email Header Card */}
-      <div className="border-b border-munshi-border bg-munshi-surface-subtle/60 p-3.5 sm:p-4 space-y-2.5 text-xs">
+      <div className="border-b border-munshi-border bg-munshi-surface-subtle/60 p-3.5 sm:p-4 space-y-2.5 text-xs print:bg-transparent print:px-0 print:pt-0 print:pb-3 print:border-neutral-300">
         <div className="flex items-start sm:items-center gap-2">
           <span className="w-14 sm:w-16 shrink-0 font-semibold text-munshi-muted uppercase tracking-wider select-none text-[11px]">
             To:
@@ -65,7 +65,7 @@ export const EmailLayout: React.FC<EmailLayoutProps> = ({
       </div>
 
       {/* Email Body Area */}
-      <div className="p-5 sm:p-6 space-y-4 text-xs sm:text-sm text-munshi-foreground font-normal">
+      <div className="p-5 sm:p-6 space-y-4 text-xs sm:text-sm text-munshi-foreground font-normal print:px-0 print:pb-0 print:pt-4 print:text-[11pt]">
         {salutation && (
           <div className="font-semibold text-munshi-foreground">
             <EditableBlock

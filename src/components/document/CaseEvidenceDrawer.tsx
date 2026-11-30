@@ -479,9 +479,9 @@ export const CaseEvidenceDrawer: React.FC<CaseEvidenceDrawerProps> = ({
                 </div>
 
                 <div className="space-y-2">
-                  {contacts.map((contact) => (
+                  {contacts.map((contact, idx) => (
                     <div
-                      key={contact.id}
+                      key={`${contact.id}-${contact.email}-${idx}`}
                       className="rounded-xl border border-munshi-border bg-munshi-surface p-3 text-xs space-y-1"
                     >
                       <div className="flex items-center justify-between gap-2">

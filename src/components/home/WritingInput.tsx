@@ -202,33 +202,45 @@ export const WritingInput: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isProcessing, isProcessingBatch, handleCancelSubmit]);
 
+  const stopAndTranscribeRecording = async (): Promise<{
+    transcript: string;
+    sttLang: string | null;
+  }> => {
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    setIsRecording(false);
+    if (!recorderRef.current) {
+      return { transcript: '', sttLang: null };
+    }
+
+    setIsTranscribingAudio(true);
+    try {
+      const blob = await recorderRef.current.stop();
+      if (blob.size < 500) {
+        return { transcript: '', sttLang: null };
+      }
+      const lang = prefs.dictationLang || 'auto';
+      const { segments } = await MunshiApiClient.speechToText(blob, lang);
+      const transcript = segments.map((s) => s.text).join(' ').trim();
+      const sttLang = segments.find((s) => s.lang && s.lang !== 'auto')?.lang || null;
+      if (sttLang) setDetectedVoiceLang(sttLang);
+      if (transcript) {
+        setPromptText((prev) => (prev ? `${prev}\n${transcript}` : transcript));
+      }
+      return { transcript, sttLang };
+    } finally {
+      setIsTranscribingAudio(false);
+    }
+  };
+
   const toggleRecording = async () => {
     if (isRecording) {
-      if (timerRef.current) {
-        clearInterval(timerRef.current);
-        timerRef.current = null;
-      }
-      setIsRecording(false);
-      if (!recorderRef.current) return;
-
       try {
-        setIsTranscribingAudio(true);
-        const blob = await recorderRef.current.stop();
-
-        if (blob.size >= 500) {
-          const lang = prefs.dictationLang || 'auto';
-          const { segments } = await MunshiApiClient.speechToText(blob, lang);
-          const transcript = segments.map((s) => s.text).join(' ').trim();
-          const sttLang = segments.find((s) => s.lang && s.lang !== 'auto')?.lang || null;
-          if (sttLang) setDetectedVoiceLang(sttLang);
-          if (transcript) {
-            setPromptText((prev) => (prev ? `${prev}\n${transcript}` : transcript));
-          }
-        }
+        await stopAndTranscribeRecording();
       } catch (err: unknown) {
         setError(err as import('@/contracts').ApiError);
-      } finally {
-        setIsTranscribingAudio(false);
       }
     } else {
       if (authStatus === 'unauthenticated') {
@@ -311,8 +323,8 @@ export const WritingInput: React.FC = () => {
   const handleContinue = async () => {
     const hasPrompt = Boolean(promptText.trim());
     const hasAttachments = attachments.length > 0;
-    if (!hasPrompt && !hasAttachments && !caseState?.segments?.length) return;
-    if (isProcessing || isProcessingBatch) return;
+    if (!hasPrompt && !isRecording && !hasAttachments && !caseState?.segments?.length) return;
+    if (isProcessing || isProcessingBatch || isTranscribingAudio) return;
 
     if (authStatus === 'unauthenticated') {
       setShowSignInModal(true);
@@ -326,6 +338,32 @@ export const WritingInput: React.FC = () => {
       setFileValidationError(null);
       dismissNotice();
       setIsProcessing(true);
+
+      let activePromptText = promptText.trim();
+      let activeVoiceLang = detectedVoiceLang;
+
+      if (isRecording) {
+        setProcessingLabel('Transcribing speech...');
+        setLoading(true, 'Transcribing speech...');
+        try {
+          const { transcript, sttLang } = await stopAndTranscribeRecording();
+          if (transcript) {
+            activePromptText = activePromptText
+              ? `${activePromptText}\n${transcript}`
+              : transcript;
+          }
+          if (sttLang) {
+            activeVoiceLang = sttLang;
+          }
+        } catch (err: unknown) {
+          setError(err as import('@/contracts').ApiError);
+          return;
+        }
+      }
+
+      if (!activePromptText && !hasAttachments && !caseState?.segments?.length) {
+        return;
+      }
 
       let docsToSubmit: import('@/contracts').CaseDoc[] = [];
 
@@ -356,7 +394,7 @@ export const WritingInput: React.FC = () => {
       setLoading(true, 'Understanding your request...');
 
       const effectivePrompt =
-        promptText.trim() ||
+        activePromptText ||
         (docsToSubmit.length > 0
           ? `Draft an appropriate document based on the attached ${
               docsToSubmit.length === 1
@@ -369,7 +407,7 @@ export const WritingInput: React.FC = () => {
       const inputLang =
         prefs.dictationLang !== 'auto'
           ? prefs.dictationLang
-          : detectedVoiceLang || detectedScript || prefs.uiLang || 'en-IN';
+          : activeVoiceLang || detectedScript || prefs.uiLang || 'en-IN';
 
       const segments: Segment[] = [
         {
@@ -740,7 +778,13 @@ export const WritingInput: React.FC = () => {
               <button
                 type="button"
                 onClick={handleContinue}
-                disabled={!promptText.trim() && attachments.length === 0 && !caseState?.segments?.length}
+                disabled={
+                  isTranscribingAudio ||
+                  (!isRecording &&
+                    !promptText.trim() &&
+                    attachments.length === 0 &&
+                    !caseState?.segments?.length)
+                }
                 title="Generate document (Ctrl+Enter)"
                 aria-label="Generate document"
                 className="flex h-9.5 w-9.5 shrink-0 items-center justify-center rounded-xl bg-munshi-foreground text-munshi-surface hover:opacity-90 active:scale-95 transition-all cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed shadow-xs"

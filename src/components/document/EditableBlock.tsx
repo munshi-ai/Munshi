@@ -133,7 +133,7 @@ export const EditableBlock: React.FC<EditableBlockProps> = ({
 
   return (
     <div
-      className={`group relative rounded-[3px] transition-colors ${
+      className={`group relative rounded-[3px] transition-colors print:mx-0 print:px-0 print:my-0 print:py-0 print:bg-transparent print:ring-0 print:rounded-none ${
         isPlaying
           ? 'bg-amber-50/70 dark:bg-amber-950/30 ring-1 ring-amber-400 -mx-2 px-2 -my-0.5 py-0.5'
           : isFocused
@@ -146,7 +146,7 @@ export const EditableBlock: React.FC<EditableBlockProps> = ({
         <p
           dir="auto"
           style={fontFamilyStyle}
-          className={`whitespace-pre-line text-black ${leadingClass} ${textareaClassName}`}
+          className={`whitespace-pre-line ${leadingClass} ${textareaClassName} !text-black`}
         >
           {prefix && <span className="mr-1.5 font-bold">{prefix}</span>}
           {text}
