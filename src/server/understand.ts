@@ -106,59 +106,77 @@ export async function processUnderstand(
       ? userInputText
       : [userInputText, docHeaderHint].filter(Boolean).join('\n').trim();
 
+  const executedSearchQueries = new Set<string>();
+  const appendSearchResultsToContext = (
+    searchResults: PromiseSettledResult<Awaited<ReturnType<typeof searchWebForGrounding>>>[],
+    targetEntity?: string,
+  ): string => {
+    const answersList: string[] = [];
+    const snippetsList: string[] = [];
+    const liveExcerptsList: string[] = [];
+
+    for (const res of searchResults) {
+      if (res.status === 'fulfilled') {
+        const data = res.value;
+        if (data.answer) {
+          answersList.push(truncatePreserveEnds(data.answer, MAX_SEARCH_SNIPPET_CHARS));
+        }
+        if (data.liveExcerpts && data.liveExcerpts.length > 0) {
+          for (const ex of data.liveExcerpts) {
+            liveExcerptsList.push(truncatePreserveEnds(ex, MAX_SEARCH_SNIPPET_CHARS * 2));
+          }
+        }
+        for (const r of data.results) {
+          if (r.snippet) {
+            snippetsList.push(
+              `[${r.title}]: ${truncatePreserveEnds(r.snippet, MAX_SEARCH_SNIPPET_CHARS)}`,
+            );
+          }
+        }
+        for (const c of data.contacts) {
+          if (!webContacts.some((existing) => existing.email === c.email)) {
+            webContacts.push(c);
+          }
+        }
+      }
+    }
+
+    if (answersList.length === 0 && snippetsList.length === 0 && liveExcerptsList.length === 0) {
+      return '';
+    }
+
+    const rawContext = [
+      '=== VERIFIED INTERNET SEARCH CONTEXT ===',
+      targetEntity ? `Target Entity: "${targetEntity}"` : '',
+      liveExcerptsList.length > 0 ? `Live Official Pages (Most Current):\n${liveExcerptsList.slice(0, 3).join('\n\n')}` : '',
+      answersList.length > 0 ? `Synthesized Facts:\n${answersList.join('\n\n')}` : '',
+      snippetsList.length > 0 ? `Web Sources:\n${snippetsList.slice(0, 4).join('\n\n')}` : '',
+      '=== END INTERNET SEARCH CONTEXT ===',
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+    return truncatePreserveEnds(rawContext, MAX_SEARCH_CONTEXT_CHARS);
+  };
+
   if (searchPlannerInput && (await import('./env')).isEnvConfigured('SEARCH_API_KEY')) {
     try {
       const searchPlan = await planWebSearch(searchPlannerInput, { docTypeId });
       if (searchPlan.needsSearch && searchPlan.queries.length > 0) {
+        const initialQueries = searchPlan.queries.slice(0, 3);
+        initialQueries.forEach((q) => executedSearchQueries.add(q.toLowerCase()));
         const searchResults = await Promise.allSettled(
-          searchPlan.queries.slice(0, 2).map((q) =>
+          initialQueries.map((q) =>
             searchWebForGrounding(q, { targetEntity: searchPlan.targetEntity }),
           ),
         );
-
-        const answersList: string[] = [];
-        const snippetsList: string[] = [];
-
-        for (const res of searchResults) {
-          if (res.status === 'fulfilled') {
-            const data = res.value;
-            if (data.answer) {
-              answersList.push(truncatePreserveEnds(data.answer, MAX_SEARCH_SNIPPET_CHARS));
-            }
-            for (const r of data.results) {
-              if (r.snippet) {
-                snippetsList.push(
-                  `[${r.title}]: ${truncatePreserveEnds(r.snippet, MAX_SEARCH_SNIPPET_CHARS)}`,
-                );
-              }
-            }
-            for (const c of data.contacts) {
-              if (!webContacts.some((existing) => existing.email === c.email)) {
-                webContacts.push(c);
-              }
-            }
-          }
-        }
-
-        if (answersList.length > 0 || snippetsList.length > 0) {
-          const rawContext = [
-            '=== VERIFIED INTERNET SEARCH CONTEXT ===',
-            searchPlan.targetEntity ? `Target Entity: "${searchPlan.targetEntity}"` : '',
-            answersList.length > 0 ? `Synthesized Facts:\n${answersList.join('\n\n')}` : '',
-            snippetsList.length > 0 ? `Web Sources:\n${snippetsList.slice(0, 4).join('\n\n')}` : '',
-            '=== END INTERNET SEARCH CONTEXT ===',
-          ]
-            .filter(Boolean)
-            .join('\n\n');
-          webGroundingContext = truncatePreserveEnds(rawContext, MAX_SEARCH_CONTEXT_CHARS);
-        }
+        webGroundingContext = appendSearchResultsToContext(searchResults, searchPlan.targetEntity);
       }
     } catch (err) {
       console.warn('Web grounding skipped due to error:', err);
     }
   }
 
-  const allSourceText = [
+  let allSourceText = [
     speechText,
     customBrief,
     docsText,
@@ -192,7 +210,7 @@ export async function processUnderstand(
     maxPromptTokens: maxUserTokens,
   });
 
-  const llmResult = await callSarvamLlm<UnderstandLlmOutput>({
+  let llmResult = await callSarvamLlm<UnderstandLlmOutput>({
     messages: [
       { role: 'system', content: systemPrompt },
       { role: 'user', content: userPrompt },
@@ -201,6 +219,86 @@ export async function processUnderstand(
     maxTokens: maxCompletionTokens,
     temperature: 0.1,
   });
+
+  // 2. Dynamic second-chance web resolution for any follow-up questions answerable from the web
+  if (
+    llmResult.missingFacts.length > 0 &&
+    (await import('./env')).isEnvConfigured('SEARCH_API_KEY')
+  ) {
+    try {
+      const missingSummary = llmResult.missingFacts
+        .map((mf) => `${mf.label}: ${mf.question}`)
+        .join('\n');
+      const entityContext = llmResult.recipientHint
+        ? `Entity: ${[llmResult.recipientHint.designation, llmResult.recipientHint.dept, llmResult.recipientHint.org, llmResult.recipientHint.location].filter(Boolean).join(', ')}`
+        : '';
+      const followUpPlan = await planWebSearch(
+        `${entityContext}\nUser Context: ${userInputText.slice(0, 300)}\nMissing Questions:\n${missingSummary}`,
+        {
+          docTypeId: llmResult.detectedDocTypeId || docTypeId,
+          isMissingFactResolution: true,
+        },
+      );
+
+      const newQueries = followUpPlan.queries
+        .filter((q) => !executedSearchQueries.has(q.toLowerCase()))
+        .slice(0, 2);
+
+      if (followUpPlan.needsSearch && newQueries.length > 0) {
+        const extraResults = await Promise.allSettled(
+          newQueries.map((q) =>
+            searchWebForGrounding(q, {
+              targetEntity: followUpPlan.targetEntity || llmResult.recipientHint?.org,
+            }),
+          ),
+        );
+        const extraContext = appendSearchResultsToContext(
+          extraResults,
+          followUpPlan.targetEntity || llmResult.recipientHint?.org,
+        );
+        if (extraContext) {
+          webGroundingContext = truncatePreserveEnds(
+            [webGroundingContext, extraContext].filter(Boolean).join('\n\n'),
+            MAX_SEARCH_CONTEXT_CHARS,
+          );
+          allSourceText = [
+            speechText,
+            customBrief,
+            docsText,
+            answersText,
+            profileText,
+            webGroundingContext,
+          ]
+            .filter(Boolean)
+            .join('\n');
+          const refreshedPrompt = buildUnderstandUserPrompt({
+            docTypeId,
+            customBrief,
+            segments,
+            docs: sanitizedDocs,
+            inputLang,
+            answers,
+            previousFacts: previousCase?.facts,
+            webGroundingContext,
+            senderProfile,
+            draftingForSelf,
+            maxPromptTokens: maxUserTokens,
+          });
+          llmResult = await callSarvamLlm<UnderstandLlmOutput>({
+            messages: [
+              { role: 'system', content: systemPrompt },
+              { role: 'user', content: refreshedPrompt },
+            ],
+            schema: UnderstandLlmOutputSchema,
+            maxTokens: maxCompletionTokens,
+            temperature: 0.1,
+          });
+        }
+      }
+    } catch (err) {
+      console.warn('Second-chance web resolution skipped due to error:', err);
+    }
+  }
 
   // Determine final docType and confidence
   let finalDocType = docTypeId;
@@ -331,7 +429,53 @@ export async function processUnderstand(
     }
   }
 
-  // Let the model decide which (and how many) clarifying questions are genuinely needed
+  // Let the model decide which (and how many) clarifying questions are genuinely needed,
+  // while deterministically suppressing any questions already answered by facts, senderProfile, or web contacts.
+  const isAnsweredByProfileOrWeb = (mf: { key: string; label: string; question: string }): boolean => {
+    const k = mf.key.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (seenFactKeys.has(mf.key)) return true;
+
+    if (draftingForSelf && senderProfile) {
+      const hasName = Boolean(senderProfile.fullName?.trim());
+      const hasEmail = Boolean(senderProfile.email?.trim());
+      const hasPhone = Boolean(senderProfile.phone?.trim());
+      const hasAddress = Boolean(senderProfile.address?.trim());
+      const hasDesignation = Boolean(senderProfile.designation?.trim());
+      const hasOrg = Boolean(senderProfile.organization?.trim());
+
+      if (
+        hasName &&
+        ['fullname', 'applicantname', 'sendername', 'employeename', 'complainantname', 'accountholder'].includes(k)
+      ) {
+        return true;
+      }
+      if (hasEmail && ['email', 'senderemail', 'applicantemail', 'youremail'].includes(k)) {
+        return true;
+      }
+      if (hasPhone && ['phone', 'phonenumber', 'mobile', 'mobilenumber', 'contactnumber', 'senderphone'].includes(k)) {
+        return true;
+      }
+      if (hasAddress && ['address', 'senderaddress', 'postaladdress', 'applicantaddress'].includes(k)) {
+        return true;
+      }
+      if (hasDesignation && ['designation', 'senderdesignation', 'applicantdesignation'].includes(k)) {
+        return true;
+      }
+      if (hasOrg && ['senderorganization', 'applicantorganization', 'yourorganization'].includes(k)) {
+        return true;
+      }
+    }
+
+    if (llmResult.recipientHint?.name && ['recipientname', 'authorityname', 'hodname'].includes(k)) {
+      return true;
+    }
+    if (webContacts.length > 0 && ['recipientemail', 'authorityemail', 'contactemail'].includes(k)) {
+      return true;
+    }
+
+    return false;
+  };
+
   const missing: MissingFact[] = [];
   const docDef = getDocType(finalDocType);
   if (docDef?.grounding !== 'creative') {
@@ -342,6 +486,7 @@ export async function processUnderstand(
       const question = mf.question.trim();
       if (!key || !label || !question || seenMissingKeys.has(key)) continue;
       if (answers && answers[key]?.trim()) continue;
+      if (isAnsweredByProfileOrWeb({ key, label, question })) continue;
       seenMissingKeys.add(key);
       missing.push({ ...mf, key, label, question });
     }
@@ -395,11 +540,18 @@ export async function processUnderstand(
   }
 
   // Deduplicate and merge contacts (previous + document-extracted + web-verified)
-  const mergedContacts: Contact[] = [...(previousCase?.contacts || [])];
-  for (const c of [...docContacts, ...webContacts]) {
-    if (!mergedContacts.some((existing) => existing.email === c.email)) {
-      mergedContacts.push(c);
+  const mergedContacts: Contact[] = [];
+  const seenEmails = new Set<string>();
+  const seenIds = new Set<string>();
+  for (const c of [...(previousCase?.contacts || []), ...docContacts, ...webContacts]) {
+    if (seenEmails.has(c.email)) continue;
+    seenEmails.add(c.email);
+    let uniqueId = c.id;
+    while (seenIds.has(uniqueId)) {
+      uniqueId = `${c.id}_${seenIds.size + 1}`;
     }
+    seenIds.add(uniqueId);
+    mergedContacts.push(uniqueId === c.id ? c : { ...c, id: uniqueId });
   }
 
   return {
