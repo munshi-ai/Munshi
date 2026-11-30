@@ -280,8 +280,8 @@ html.dark body {
     min-height: 0 !important;
     max-height: none !important;
     overflow: visible !important;
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
 
   /* Break out of full-viewport flex/scroll shells so top/bottom of page 1 never clips */
@@ -292,7 +292,15 @@ html.dark body {
   #editor-workspace .overflow-y-auto,
   #editor-workspace .overflow-hidden,
   #document-panel,
-  main {
+  main,
+  .h-screen,
+  .h-dvh,
+  .min-h-dvh,
+  .h-full,
+  .overflow-hidden,
+  .overflow-y-auto,
+  .overflow-x-hidden,
+  .overflow-x-clip {
     display: block !important;
     position: static !important;
     width: 100% !important;
@@ -345,10 +353,13 @@ html.dark body {
     line-height: 1.55 !important;
   }
 
+  /* Force crisp pure-black ink on all document text regardless of theme or muted classes */
   #munshi-document-preview *,
   .document-sheet * {
     color: #000000 !important;
     opacity: 1 !important;
+    background-color: transparent !important;
+    text-shadow: none !important;
   }
 
   #munshi-document-preview p,
@@ -364,6 +375,7 @@ html.dark body {
   }
 
   .layout-email {
+    overflow: visible !important;
     padding: 0 !important;
     border: none !important;
     border-radius: 0 !important;
@@ -399,6 +411,13 @@ html.dark body {
   .layout-prose > div:nth-child(2) {
     break-inside: auto;
     page-break-inside: auto;
+  }
+
+  p,
+  blockquote,
+  pre {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 
   .page-break {

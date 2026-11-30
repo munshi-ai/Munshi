@@ -3,6 +3,7 @@ import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { X } from 'lucide-react';
 import { IconButton } from './IconButton';
+import { Portal } from './Portal';
 
 export interface DialogProps {
   open?: boolean;
@@ -59,15 +60,16 @@ export const Dialog: React.FC<DialogProps> = ({
   }[maxWidth];
 
   return (
-    <div
-      ref={overlayRef}
-      role="dialog"
-      aria-modal="true"
-      onClick={(e) => {
-        if (dismissible && e.target === overlayRef.current) onClose();
-      }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs transition-opacity animate-in fade-in duration-200"
-    >
+    <Portal>
+      <div
+        ref={overlayRef}
+        role="dialog"
+        aria-modal="true"
+        onClick={(e) => {
+          if (dismissible && e.target === overlayRef.current) onClose();
+        }}
+        className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs transition-opacity animate-in fade-in duration-200"
+      >
       <div
         className={twMerge(
           clsx(
@@ -114,6 +116,7 @@ export const Dialog: React.FC<DialogProps> = ({
           </div>
         )}
       </div>
-    </div>
+      </div>
+    </Portal>
   );
 };

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useMunshiStore } from '@/store/useMunshiStore';
+import { Portal } from '@/components/ui/Portal';
 import { getDocTypeById } from '@/config/doctypes';
 import { buildMailtoUrl, buildGmailUrl } from '@/lib/mailto';
 import { extractEmailComposition } from '@/lib/document-blocks';
@@ -207,7 +208,8 @@ export const SendModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-3 sm:p-4 modal-backdrop animate-in fade-in duration-150">
+    <Portal>
+      <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-xs p-3 sm:p-4 modal-backdrop animate-in fade-in duration-150">
       <div className="w-full max-w-xl max-h-[90dvh] overflow-y-auto scrollbar-thin rounded-2xl bg-munshi-surface p-4 sm:p-6 shadow-modal border border-munshi-border animate-in zoom-in-95 duration-150 text-munshi-foreground">
         {/* Header */}
         <div className="flex items-center justify-between pb-3.5 border-b border-munshi-border">
@@ -485,6 +487,7 @@ export const SendModal: React.FC = () => {
           </div>
         </div>
       </div>
-    </div>
+      </div>
+    </Portal>
   );
 };

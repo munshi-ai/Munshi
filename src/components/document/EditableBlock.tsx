@@ -115,7 +115,7 @@ export const EditableBlock: React.FC<EditableBlockProps> = ({
         } ${className}`}
       >
         <div className="flex items-start gap-1.5 text-munshi-muted">
-          <Lock className="h-3.5 w-3.5 text-munshi-muted/80 mt-1 shrink-0" />
+          <Lock className="h-3.5 w-3.5 text-munshi-muted/80 mt-1 shrink-0 no-print" />
           <p
             dir="auto"
             style={fontFamilyStyle}
