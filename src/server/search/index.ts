@@ -8,6 +8,7 @@
  * - Official domain ranking (.gov.in, .nic.in, .ac.in, org domain)
  * - MX record verification via node:dns
  */
+import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
 import { ssrfSafeFetch } from './ssrf';
 import { extractContactsFromText, isDummyEmail } from '../extract';
@@ -29,6 +30,7 @@ export interface SearchResultItem {
 export interface WebSearchOptions {
   maxResults?: number;
   includeAnswer?: boolean;
+  searchDepth?: 'basic' | 'advanced';
 }
 
 export interface WebSearchResponse {
@@ -41,6 +43,7 @@ export interface WebGroundingResult {
   answer?: string;
   results: SearchResultItem[];
   contacts: Contact[];
+  liveExcerpts?: string[];
 }
 
 /**
@@ -119,7 +122,7 @@ export async function executeWebSearch(
       body: JSON.stringify({
         api_key: apiKey,
         query,
-        search_depth: 'basic',
+        search_depth: options.searchDepth ?? 'basic',
         include_answer: includeAnswer,
         max_results: maxResults,
       }),
@@ -260,7 +263,7 @@ async function appendEnrichedContacts(options: {
     if (requireValidMx && !mxOk) continue;
 
     target.push({
-      id: `cnt_web_${target.length + 1}`,
+      id: `cnt_web_${crypto.randomUUID().slice(0, 8)}`,
       email: c.email,
       label: `${targetEntity} (${domain})`,
       origin: 'web',
@@ -272,9 +275,68 @@ async function appendEnrichedContacts(options: {
   }
 }
 
+function extractRelevantPageExcerpt(
+  pageText: string,
+  query: string,
+  targetEntity: string,
+  maxChars = 1400,
+): string {
+  const clean = pageText.replace(/\r\n/g, '\n').replace(/[ \t]{2,}/g, ' ').trim();
+  if (!clean) return '';
+  if (clean.length <= maxChars) return clean;
+
+  const keywords = Array.from(
+    new Set(
+      `${query} ${targetEntity}`
+        .toLowerCase()
+        .split(/[^a-z0-9]+/)
+        .filter((w) => w.length >= 3),
+    ),
+  );
+
+  const lines = clean
+    .split(/\n+/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0);
+
+  const scored = lines.map((line, idx) => {
+    const lower = line.toLowerCase();
+    let score = 0;
+    for (const kw of keywords) {
+      if (lower.includes(kw)) score += 3;
+    }
+    if (/(?:head|hod|chair|dean|director|professor|faculty|officer|contact|email|@)/i.test(line)) {
+      score += 2;
+    }
+    return { idx, line, score };
+  });
+
+  const best = scored
+    .filter((s) => s.score > 0)
+    .sort((a, b) => b.score - a.score || a.idx - b.idx)
+    .slice(0, 12)
+    .sort((a, b) => a.idx - b.idx);
+
+  if (best.length === 0) {
+    return clean.slice(0, maxChars);
+  }
+
+  const chosen = new Set<number>();
+  for (const b of best) {
+    chosen.add(b.idx);
+    if (b.idx + 1 < lines.length) chosen.add(b.idx + 1);
+  }
+
+  return Array.from(chosen)
+    .sort((a, b) => a - b)
+    .map((i) => lines[i])
+    .join('\n')
+    .slice(0, maxChars);
+}
+
 /**
  * Searches the web for grounding information and extracts verified contacts
- * from both search synthesized answers and snippet content.
+ * from synthesized answers, snippets, and live official pages.
  */
 export async function searchWebForGrounding(
   query: string,
@@ -282,10 +344,25 @@ export async function searchWebForGrounding(
 ): Promise<WebGroundingResult> {
   let searchRes: WebSearchResponse;
   try {
-    searchRes = await executeWebSearch(query, options);
+    searchRes = await executeWebSearch(query, {
+      ...options,
+      searchDepth: options.searchDepth ?? 'advanced',
+    });
   } catch (err) {
-    console.warn('Web search failed for query:', query, err);
-    return { query, results: [], contacts: [] };
+    if ((options.searchDepth ?? 'advanced') === 'advanced') {
+      try {
+        searchRes = await executeWebSearch(query, {
+          ...options,
+          searchDepth: 'basic',
+        });
+      } catch (fallbackErr) {
+        console.warn('Web search failed for query:', query, fallbackErr);
+        return { query, results: [], contacts: [] };
+      }
+    } else {
+      console.warn('Web search failed for query:', query, err);
+      return { query, results: [], contacts: [] };
+    }
   }
 
   const targetEntity = options.targetEntity || query;
@@ -308,6 +385,47 @@ export async function searchWebForGrounding(
     target: contacts,
   });
 
+  // Fetch top official / relevant live pages to capture up-to-date facts beyond stale snippets
+  const rankedUrls = [...results]
+    .filter((r) => r.url)
+    .sort((a, b) => {
+      const hostA = (() => { try { return new URL(a.url).hostname; } catch { return ''; } })();
+      const hostB = (() => { try { return new URL(b.url).hostname; } catch { return ''; } })();
+      return (isOfficialDomain(hostB, targetEntity) ? 1 : 0) - (isOfficialDomain(hostA, targetEntity) ? 1 : 0);
+    })
+    .slice(0, 2);
+
+  const liveExcerpts: string[] = [];
+  if (rankedUrls.length > 0) {
+    const fetchedPages = await Promise.allSettled(
+      rankedUrls.map(async (item) => {
+        const pageText = await ssrfSafeFetch(item.url);
+        return { item, pageText };
+      }),
+    );
+
+    for (const res of fetchedPages) {
+      if (res.status !== 'fulfilled' || !res.value.pageText) continue;
+      const { item, pageText } = res.value;
+      const excerpt = extractRelevantPageExcerpt(pageText, query, targetEntity);
+      if (excerpt) {
+        liveExcerpts.push(`[Live Page: ${item.title} (${item.url})]\n${excerpt}`);
+      }
+      const pageExtracted = extractContactsFromText(pageText, 'web');
+      if (pageExtracted.contacts.length > 0) {
+        await appendEnrichedContacts({
+          rawContacts: pageExtracted.contacts,
+          seenEmails,
+          targetEntity,
+          sourceUrl: item.url,
+          fallbackSnippet: item.snippet || `Extracted from ${item.url}`,
+          requireValidMx: true,
+          target: contacts,
+        });
+      }
+    }
+  }
+
   sortContactsByRelevance(contacts, targetEntity);
 
   return {
@@ -315,6 +433,7 @@ export async function searchWebForGrounding(
     answer,
     results,
     contacts,
+    liveExcerpts: liveExcerpts.length > 0 ? liveExcerpts : undefined,
   };
 }
 
