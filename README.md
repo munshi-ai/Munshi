@@ -13,11 +13,9 @@
 
 ## Demo Video
 
-> **Video Walkthrough (YouTube):** `[Link coming soon — replace with your YouTube URL]`
+> **Video Walkthrough (YouTube):** [https://youtu.be/mUTxWxysodM](https://youtu.be/mUTxWxysodM)
 >
-> <!-- Example once uploaded:
-> [![Munshi Demo Video](https://img.youtube.com/vi/YOUR_VIDEO_ID/maxresdefault.jpg)](https://youtu.be/YOUR_VIDEO_ID)
-> -->
+> [![Munshi Demo Video](https://img.youtube.com/vi/mUTxWxysodM/maxresdefault.jpg)](https://youtu.be/mUTxWxysodM)
 
 ---
 
