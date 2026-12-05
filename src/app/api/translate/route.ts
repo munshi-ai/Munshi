@@ -4,7 +4,7 @@
  */
 import { apiHandler } from '@/server/middleware';
 import { TranslateRequestSchema, type DraftEvent } from '@/contracts';
-import { translateDraft } from '@/server/sarvam/translate';
+import { translateDraft } from '@/server/providers/translate';
 import { createNdjsonStreamResponse } from '@/server/stream';
 
 export const runtime = 'nodejs';

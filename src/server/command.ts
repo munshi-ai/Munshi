@@ -6,12 +6,14 @@ import { tones } from '@/config/tones';
 import { docTypes } from '@/config/doctypes';
 import { languages } from '@/config/languages';
 import {
+  type BlockRole,
+  BlockRoleSchema,
   type CommandRequest,
   type CommandResult,
   ToneChoiceSchema,
   RecipientHintSchema,
 } from '@/contracts';
-import { callSarvamLlm } from './sarvam/llm';
+import { callLlm } from './providers/llm';
 import { z } from 'zod';
 
 const CommandLlmOutputSchema = z.object({
@@ -29,6 +31,7 @@ const CommandLlmOutputSchema = z.object({
     'UNKNOWN',
   ]),
   instruction: z.string().optional(),
+  targetRoles: z.array(BlockRoleSchema).optional(),
   targetLang: z.string().optional(),
   tone: ToneChoiceSchema.optional(),
   docType: z.string().optional(),
@@ -37,6 +40,83 @@ const CommandLlmOutputSchema = z.object({
 
 type CommandLlmOutput = z.infer<typeof CommandLlmOutputSchema>;
 
+/**
+ * Resolves obvious, unambiguous commands deterministically without calling an LLM (0 tokens).
+ */
+export function tryDeterministicCommand(text: string): CommandResult | null {
+  const normalized = text.trim().toLowerCase().replace(/[.!?]+$/, '');
+  if (!normalized) return null;
+
+  if (/^(undo|undo last change|revert)$/.test(normalized)) {
+    return { intent: 'UNDO' };
+  }
+  if (/^(redo|redo last change)$/.test(normalized)) {
+    return { intent: 'REDO' };
+  }
+  if (/^(read aloud|read this aloud|read it aloud|play audio|speak aloud)$/.test(normalized)) {
+    return { intent: 'READ_ALOUD' };
+  }
+  if (/^(export pdf|download pdf|save as pdf|print pdf)$/.test(normalized)) {
+    return { intent: 'EXPORT' };
+  }
+  if (/^(send email|send mail|open mail|send this)$/.test(normalized)) {
+    return { intent: 'SEND' };
+  }
+
+  const translateMatch = normalized.match(/^(?:translate|convert)(?:\s+(?:this|draft|letter|email))?\s+(?:to|into)\s+([a-z\s-]+)$/);
+  if (translateMatch) {
+    const langQuery = translateMatch[1].trim();
+    const matched = languages.find(
+      (l) =>
+        l.code.toLowerCase() === langQuery ||
+        l.label.toLowerCase() === langQuery ||
+        l.label.toLowerCase().startsWith(langQuery),
+    );
+    if (matched) {
+      return { intent: 'TRANSLATE', targetLang: matched.code };
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Infers which draft block roles an edit instruction targets so we only patch affected blocks.
+ * Returns empty array if the edit is broad/global and may touch any block.
+ */
+export function inferTargetRolesFromInstruction(instruction: string): BlockRole[] {
+  const lower = instruction.toLowerCase();
+  if (/\b(entire|whole|all blocks|rewrite everything|from scratch)\b/.test(lower)) {
+    return [];
+  }
+
+  const roles = new Set<BlockRole>();
+  if (/\b(date|dated|tarikh)\b/.test(lower)) roles.add('date');
+  if (/\b(subject|title)\b/.test(lower)) {
+    roles.add('subject');
+    roles.add('title');
+  }
+  if (/\b(salutation|dear|respected|greeting)\b/.test(lower)) roles.add('salutation');
+  if (/\b(recipient|to whom|addressee|officer|manager|director|principal)\b/.test(lower)) {
+    roles.add('recipient');
+    roles.add('salutation');
+  }
+  if (/\b(sender|my name|my address|my phone|my email|signature|sign[- ]?off|closing|yours)\b/.test(lower)) {
+    roles.add('sender');
+    roles.add('closing');
+  }
+  if (/\b(enclosure|enclosures|attached|attachment)\b/.test(lower)) roles.add('enclosures');
+  if (/\b(paragraph|body|stanza|reason|details|amount|account|reference|explain|mention|add|remove|fix|shorten|expand)\b/.test(lower)) {
+    roles.add('body');
+    roles.add('stanza');
+  }
+
+  if (roles.size === 0) {
+    return ['body', 'stanza'];
+  }
+  return Array.from(roles);
+}
+
 export async function routeCommand(
   request: CommandRequest,
   options?: {
@@ -44,6 +124,11 @@ export async function routeCommand(
   },
 ): Promise<CommandResult> {
   const { text, draft, case: caseState } = request;
+
+  const deterministic = tryDeterministicCommand(text);
+  if (deterministic) {
+    return deterministic;
+  }
 
   const toneCatalog = tones.map((t) => `${t.id} (${t.labelKey})`).join(', ');
   const docTypeCatalog = docTypes.map((d) => d.id).join(', ');
@@ -73,7 +158,7 @@ Context: lang=${draft.lang}, docType=${draft.docType}${attachmentSummary}
 Return ONLY valid JSON matching the schema.`;
 
   try {
-    const output = await callSarvamLlm<CommandLlmOutput>({
+    const output = await callLlm<CommandLlmOutput>({
       messages: [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: `Command: "${text}"` },
@@ -84,11 +169,18 @@ Return ONLY valid JSON matching the schema.`;
     });
 
     switch (output.intent) {
-      case 'EDIT':
+      case 'EDIT': {
+        const finalInstruction = output.instruction || text;
+        const targetRoles =
+          output.targetRoles && output.targetRoles.length > 0
+            ? output.targetRoles
+            : inferTargetRolesFromInstruction(finalInstruction);
         return {
           intent: 'EDIT',
-          instruction: output.instruction || text,
+          instruction: finalInstruction,
+          ...(targetRoles.length > 0 ? { targetRoles } : {}),
         };
+      }
       case 'TRANSLATE':
         return {
           intent: 'TRANSLATE',

@@ -2,7 +2,7 @@
  * Vision status polling route.
  * Returns state, progress, markdown per page, extracted fields and contacts.
  */
-import { getVisionJob } from '@/server/sarvam/vision';
+import { getVisionJob } from '@/server/providers/vision';
 import { AppError } from '@/server/errors';
 import { apiHandler } from '@/server/middleware';
 

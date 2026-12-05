@@ -7,16 +7,19 @@ import {
   type SavedDocument,
 } from '@/lib/documents-storage';
 import type {
+  AiApiKeyMap,
+  AiProviderPreferences,
+  ApiError,
   CaseDetail,
   CaseState,
   CaseSummary,
   Draft,
   Contact,
   Prefs,
-  ApiError,
   Lang,
   SavedSenderProfile,
 } from '@/contracts';
+import { DEFAULT_AI_PREFERENCES, type AnyProviderId } from '@/config/providers';
 import { SELF_PROFILE_ID, generateProfileId } from '@/lib/profiles';
 
 function toCaseSummary(detail: CaseDetail): CaseSummary {
@@ -45,6 +48,8 @@ const LOCAL_STORAGE_THEME_KEY = `munshi_theme_${STORE_VERSION}`;
 const LOCAL_STORAGE_FONT_SIZE_KEY = `munshi_font_size_${STORE_VERSION}`;
 const LOCAL_STORAGE_SIDEBAR_KEY = `munshi_sidebar_${STORE_VERSION}`;
 const LOCAL_STORAGE_VIEW_MODE_KEY = `munshi_view_mode_${STORE_VERSION}`;
+const LOCAL_STORAGE_AI_PREFS_KEY = `munshi_ai_prefs_${STORE_VERSION}`;
+const LOCAL_STORAGE_GUEST_AI_KEYS_KEY = `munshi_guest_ai_keys_${STORE_VERSION}`;
 const ACCESS_CODE_KEY = 'munshi_access_code';
 
 export type EditorOrbState =
@@ -115,6 +120,8 @@ export interface MunshiStoreState {
   showSignInModal: boolean;
 
   prefs: Prefs;
+  aiPreferences: AiProviderPreferences;
+  guestAiKeys: AiApiKeyMap;
   userProfile: UserProfile;
   otherProfiles: SavedSenderProfile[];
   activeProfileId: string;
@@ -171,6 +178,8 @@ export interface MunshiStoreState {
   setAccessCode: (code: string) => void;
   setAccessDenied: (denied: boolean) => void;
   setPrefs: (partial: Partial<Prefs>) => void;
+  setAiPreferences: (partial: Partial<AiProviderPreferences>) => void;
+  setGuestAiKey: (provider: AnyProviderId, apiKey: string | null) => void;
   setCaseState: (
     state: CaseState | null | ((prev: CaseState | null) => CaseState | null),
   ) => void;
@@ -444,6 +453,8 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
   showSignInModal: false,
 
   prefs: defaultPrefs,
+  aiPreferences: { ...DEFAULT_AI_PREFERENCES },
+  guestAiKeys: {},
   userProfile: defaultProfile,
   otherProfiles: [],
   activeProfileId: SELF_PROFILE_ID,
@@ -476,6 +487,23 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
   profileModalTarget: null,
 
   setShowSignInModal: (show) => set({ showSignInModal: show }),
+
+  setAiPreferences: (partial) => {
+    const next = { ...get().aiPreferences, ...partial };
+    set({ aiPreferences: next });
+    writeStorageItem(LOCAL_STORAGE_AI_PREFS_KEY, JSON.stringify(next));
+  },
+
+  setGuestAiKey: (provider, apiKey) => {
+    const next = { ...get().guestAiKeys };
+    if (!apiKey || !apiKey.trim()) {
+      delete next[provider];
+    } else {
+      next[provider] = apiKey.trim();
+    }
+    set({ guestAiKeys: next });
+    writeStorageItem(LOCAL_STORAGE_GUEST_AI_KEYS_KEY, JSON.stringify(next));
+  },
 
   setAuthSession: (user) => {
     const prevUserId = get().authUser?.id;
@@ -1467,12 +1495,21 @@ export const useMunshiStore = create<MunshiStoreState>((set, get) => ({
     const savedMode = readStorageItem(LOCAL_STORAGE_VIEW_MODE_KEY);
     const editorViewMode: 'single' | 'side-by-side' =
       savedMode === 'side-by-side' ? 'side-by-side' : 'single';
+    const aiPreferences: AiProviderPreferences = {
+      ...DEFAULT_AI_PREFERENCES,
+      ...readStorageJson<AiProviderPreferences>(LOCAL_STORAGE_AI_PREFS_KEY),
+    };
+    const guestAiKeys: AiApiKeyMap = {
+      ...readStorageJson<AiApiKeyMap>(LOCAL_STORAGE_GUEST_AI_KEYS_KEY),
+    };
 
     applyThemeClass(theme);
     applyFontSizeOffset(fontSizeOffset);
 
     set({
       prefs,
+      aiPreferences,
+      guestAiKeys,
       userProfile,
       otherProfiles,
       activeProfileId,

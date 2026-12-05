@@ -385,19 +385,8 @@ function parseZipInMem(bytes: Uint8Array): Record<string, string> {
   return files;
 }
 
-export async function startVisionJob(
-  fileBuffer: Uint8Array,
-  fileName: string,
-  knownPages?: number,
-): Promise<{ jobId: string }> {
-  // 1. Magic byte check (rejects archives & renamed binaries)
-  const fileType = validateFileMagic(fileBuffer);
-  const preflightPages =
-    knownPages ?? (fileType === 'pdf' ? inspectPdfBeforeUpload(fileBuffer) : 1);
-
+export function createVisionJobState(preflightPages: number): VisionJobState {
   const jobId = `job_vis_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-
-  // Store initial state
   const jobState: VisionJobState = {
     jobId,
     state: 'processing',
@@ -407,11 +396,26 @@ export async function startVisionJob(
   };
   jobs.set(jobId, jobState);
 
-  // Clean old jobs (> 15 minutes)
   const fifteenMinsAgo = Date.now() - 15 * 60_000;
   for (const [id, j] of jobs.entries()) {
     if (j.createdAt < fifteenMinsAgo) jobs.delete(id);
   }
+  return jobState;
+}
+
+export async function startVisionJob(
+  fileBuffer: Uint8Array,
+  fileName: string,
+  knownPages?: number,
+  apiKey?: string,
+): Promise<{ jobId: string }> {
+  // 1. Magic byte check (rejects archives & renamed binaries)
+  const fileType = validateFileMagic(fileBuffer);
+  const preflightPages =
+    knownPages ?? (fileType === 'pdf' ? inspectPdfBeforeUpload(fileBuffer) : 1);
+
+  const jobState = createVisionJobState(preflightPages);
+  const { jobId } = jobState;
 
   // Asynchronously execute Sarvam Document AI pipeline
   (async () => {
@@ -441,7 +445,7 @@ export async function startVisionJob(
           method: 'POST',
           body: formData,
         },
-        { timeoutMs: 30_000 },
+        { timeoutMs: 30_000, apiKey },
       );
 
       const sarvamJobId = startRes.job_id;
@@ -458,7 +462,7 @@ export async function startVisionJob(
         const res = await sarvamFetch<{ status: string; usage?: { pages_total?: number } }>(
           `/doc-ai/v1/job/${sarvamJobId}/status`,
           { method: 'GET' },
-          { timeoutMs: 15_000 },
+          { timeoutMs: 15_000, apiKey },
         );
 
         const elapsed = Date.now() - pollStartTime;

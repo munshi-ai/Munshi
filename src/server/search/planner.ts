@@ -3,7 +3,7 @@
  * Dynamically plans factual web search queries to ground user input, verify real-world
  * events, and resolve official authorities and contacts without hardcoding.
  */
-import { callSarvamLlm } from '../sarvam/llm';
+import { callLlm } from '../providers/llm';
 import { getDocType } from '@/config/doctypes';
 import { z } from 'zod';
 
@@ -88,7 +88,7 @@ export async function planWebSearch(
   const today = new Date().toISOString().split('T')[0];
 
   try {
-    const plan = await callSarvamLlm<WebSearchPlan>({
+    const plan = await callLlm<WebSearchPlan>({
       messages: [
         {
           role: 'system',

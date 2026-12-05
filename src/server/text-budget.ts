@@ -4,22 +4,18 @@
  * or raw multi-page dumps) from exceeding upstream LLM context limits.
  */
 
+import { getKnownModelContextWindow } from '@/config/providers';
+
 export const MAX_OCR_MARKDOWN_CHARS = 15_000;
 export const MAX_SEARCH_SNIPPET_CHARS = 900;
 export const MAX_SEARCH_CONTEXT_CHARS = 6_000;
 
-const DEFAULT_CONTEXT_WINDOW = 32_000;
-const MODEL_CONTEXT_WINDOWS: Record<string, number> = {
-  'sarvam-105b': 128_000,
-  'sarvam-105b-conversations': 32_000,
-};
-
 /**
- * Returns the token context limit for the given Sarvam model identifier.
+ * Returns the token context limit for the given model identifier across supported providers.
  */
 export function getModelContextWindow(model?: string): number {
   const resolved = (model || process.env.SARVAM_MODEL || 'sarvam-105b-conversations').trim();
-  return MODEL_CONTEXT_WINDOWS[resolved] ?? DEFAULT_CONTEXT_WINDOW;
+  return getKnownModelContextWindow(resolved);
 }
 
 /**

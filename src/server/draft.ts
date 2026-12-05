@@ -1,11 +1,13 @@
 /**
  * Drafting engine and streaming generator.
  */
-import { callSarvamLlm } from './sarvam/llm';
-import { translateText, checkScriptMismatch } from './sarvam/translate';
+import { callLlm } from './providers/llm';
+import { getActiveAiConfig } from './providers/resolve';
+import { translateText, checkScriptMismatch } from './providers/translate';
 import {
   buildDraftPrompt,
   DraftLlmOutputSchema,
+  shouldIncludeAttachmentsForEdit,
   type DraftLlmOutput,
 } from './prompts/draft';
 import {
@@ -64,21 +66,29 @@ export async function streamGenerateDraft(
   const groundingPolicy = docDef?.grounding || 'facts';
   const needsDisclaimer = Boolean(docDef?.disclaimer);
 
-  const docsBudget = Math.max(1_000, Math.floor(getModelContextWindow() * 0.35));
-  const { formattedContext: docsContext } =
-    caseState.docs && caseState.docs.length > 0
-      ? await defaultDocumentContextBuilder.buildContext({
-          queryText: [
-            instruction || '',
-            caseState.customBrief || '',
-            ...caseState.segments.map((s) => s.text),
-          ]
-            .filter(Boolean)
-            .join(' '),
-          docs: caseState.docs,
-          tokenBudget: docsBudget,
-        })
-      : { formattedContext: '' };
+  const isPatchMode = Boolean(currentDraft && mode !== 'rewrite' && (instruction || toneChange));
+  const includeDocs =
+    caseState.docs &&
+    caseState.docs.length > 0 &&
+    (!isPatchMode || (!toneChange && shouldIncludeAttachmentsForEdit(instruction)));
+
+  const docsBudget = Math.max(
+    1_000,
+    Math.floor(getModelContextWindow(getActiveAiConfig().llm.model) * 0.35),
+  );
+  const { formattedContext: docsContext } = includeDocs
+    ? await defaultDocumentContextBuilder.buildContext({
+        queryText: [
+          instruction || '',
+          caseState.customBrief || '',
+          ...caseState.segments.map((s) => s.text),
+        ]
+          .filter(Boolean)
+          .join(' '),
+        docs: caseState.docs,
+        tokenBudget: docsBudget,
+      })
+    : { formattedContext: '' };
 
   // Build prompts
   const { systemPrompt, userPrompt } = buildDraftPrompt({
@@ -98,7 +108,7 @@ export async function streamGenerateDraft(
   onEvent({ type: 'stage', stage: 'planning' });
 
   let lastStageKey = '';
-  const llmResult = await callSarvamLlm<DraftLlmOutput>({
+  const llmResult = await callLlm<DraftLlmOutput>({
     messages: [
       { role: 'system', content: systemPrompt },
       { role: 'user', content: userPrompt },
@@ -213,17 +223,28 @@ export async function streamGenerateDraft(
 
     blocks.push(candidateBlock);
     changedBlockIds.push(blockId);
+  }
 
+  let mergedBlocks = blocks;
+  let finalChangedBlockIds = changedBlockIds;
+
+  if (isPatchMode && currentDraft && blocks.length > 0) {
+    const patchResult = mergePatchedDraftBlocks(currentDraft.blocks, blocks);
+    mergedBlocks = patchResult.blocks;
+    finalChangedBlockIds = patchResult.changedBlockIds;
+  }
+
+  for (const b of mergedBlocks) {
     const blockEv: DraftEvent = {
       type: 'block',
-      block: candidateBlock,
+      block: b,
     };
     events.push(blockEv);
     onEvent(blockEv);
   }
 
   // Ensure legal-style doctypes always carry a locked disclaimer block
-  const finalBlocks = ensureDisclaimerBlock(blocks, needsDisclaimer);
+  const finalBlocks = ensureDisclaimerBlock(mergedBlocks, needsDisclaimer);
 
   const newVersion = (currentDraft?.version ?? 0) + 1;
   const finalDraft: Draft = {
@@ -239,16 +260,65 @@ export async function streamGenerateDraft(
   const doneEv: DraftEvent = {
     type: 'done',
     draft: finalDraft,
-    changedBlockIds,
+    changedBlockIds: finalChangedBlockIds,
   };
   events.push(doneEv);
   onEvent(doneEv);
 
   return {
     draft: finalDraft,
-    changedBlockIds,
+    changedBlockIds: finalChangedBlockIds,
     events,
   };
+}
+
+/**
+ * Merges a partial/role-scoped set of updated blocks into the existing draft blocks,
+ * preserving locked blocks and unaffected blocks verbatim.
+ */
+export function mergePatchedDraftBlocks(
+  existingBlocks: DraftBlock[],
+  updatedBlocks: DraftBlock[],
+): { blocks: DraftBlock[]; changedBlockIds: string[] } {
+  const byRoleQueue = new Map<string, DraftBlock[]>();
+  for (const upd of updatedBlocks) {
+    const list = byRoleQueue.get(upd.role) || [];
+    list.push(upd);
+    byRoleQueue.set(upd.role, list);
+  }
+
+  const merged: DraftBlock[] = [];
+  const changedBlockIds: string[] = [];
+
+  for (const existing of existingBlocks) {
+    if (existing.locked) {
+      merged.push(existing);
+      continue;
+    }
+
+    const queue = byRoleQueue.get(existing.role);
+    if (queue && queue.length > 0) {
+      const replacement = queue.shift()!;
+      if (replacement.text === existing.text) {
+        merged.push(existing);
+      } else {
+        merged.push(replacement);
+        changedBlockIds.push(replacement.id);
+      }
+    } else {
+      merged.push(existing);
+    }
+  }
+
+  // Append any extra newly introduced blocks (e.g. an added body paragraph or enclosures)
+  for (const remaining of byRoleQueue.values()) {
+    for (const extra of remaining) {
+      merged.push(extra);
+      changedBlockIds.push(extra.id);
+    }
+  }
+
+  return { blocks: merged, changedBlockIds };
 }
 
 export async function generateDraft(request: DraftRequest): Promise<{

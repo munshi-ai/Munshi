@@ -1,4 +1,8 @@
 import type {
+  AiSettingsResponse,
+  AiSettingsUpdateRequest,
+  AiTestConnectionRequest,
+  AiTestConnectionResponse,
   ApiError,
   CaseDetail,
   CaseState,
@@ -19,11 +23,34 @@ import type {
 import { useMunshiStore } from '@/store/useMunshiStore';
 
 export class MunshiApiClient {
+  private static encodeAiHeader(): string | null {
+    try {
+      const state = useMunshiStore.getState();
+      const prefs = state.aiPreferences;
+      const keys = state.guestAiKeys;
+      if (!prefs && (!keys || Object.keys(keys).length === 0)) return null;
+      const json = JSON.stringify({ preferences: prefs, keys });
+      if (typeof btoa === 'function') {
+        const bytes = new TextEncoder().encode(json);
+        let binary = '';
+        for (let i = 0; i < bytes.length; i++) {
+          binary += String.fromCharCode(bytes[i]);
+        }
+        return btoa(binary);
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
   private static getHeaders(customHeaders: Record<string, string> = {}): Record<string, string> {
     const requestId = `req_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+    const aiHeader = this.encodeAiHeader();
 
     return {
       'X-Request-Id': requestId,
+      ...(aiHeader ? { 'X-Munshi-Ai-Config': aiHeader } : {}),
       ...customHeaders,
     };
   }
@@ -571,5 +598,42 @@ export class MunshiApiClient {
       signal,
     });
     return this.handleResponse<ProfileSync>(res);
+  }
+
+  public static async getAiSettings(signal?: AbortSignal): Promise<AiSettingsResponse> {
+    const res = await fetch('/api/me/ai-settings', {
+      headers: this.getHeaders(),
+      credentials: 'include',
+      signal,
+    });
+    return this.handleResponse<AiSettingsResponse>(res);
+  }
+
+  public static async updateAiSettings(
+    payload: AiSettingsUpdateRequest,
+    signal?: AbortSignal,
+  ): Promise<AiSettingsResponse> {
+    const res = await fetch('/api/me/ai-settings', {
+      method: 'PUT',
+      headers: this.getHeaders({ 'Content-Type': 'application/json' }),
+      credentials: 'include',
+      body: JSON.stringify(payload),
+      signal,
+    });
+    return this.handleResponse<AiSettingsResponse>(res);
+  }
+
+  public static async testAiConnection(
+    payload: AiTestConnectionRequest,
+    signal?: AbortSignal,
+  ): Promise<AiTestConnectionResponse> {
+    const res = await fetch('/api/me/ai-settings', {
+      method: 'POST',
+      headers: this.getHeaders({ 'Content-Type': 'application/json' }),
+      credentials: 'include',
+      body: JSON.stringify(payload),
+      signal,
+    });
+    return this.handleResponse<AiTestConnectionResponse>(res);
   }
 }

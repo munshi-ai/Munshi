@@ -7,7 +7,8 @@ import {
   inspectPdfBeforeUpload,
   startVisionJob,
   validateFileMagic,
-} from '@/server/sarvam/vision';
+} from '@/server/providers/vision';
+import { getActiveAiConfig } from '@/server/providers/resolve';
 import { checkDailyLimit } from '@/server/rate-limit';
 import { AppError } from '@/server/errors';
 import {
@@ -53,13 +54,16 @@ export const POST = formDataHandler(async (formData, ctx) => {
   const fileType = validateFileMagic(uint8);
   const pageCount = fileType === 'pdf' ? inspectPdfBeforeUpload(uint8) : 1;
 
-  // Check daily page cap scoped by authenticated userId weighted by pageCount
-  const allowed = await checkDailyLimit(ctx.userId, 'vision', pageCount);
-  if (!allowed) {
-    throw new AppError(
-      'RATE_LIMITED',
-      'Daily document vision processing limit reached.',
-    );
+  // Check daily page cap scoped by authenticated userId weighted by pageCount (bypassed when using own Vision API key)
+  const isByok = getActiveAiConfig().vision.isByok;
+  if (!isByok) {
+    const allowed = await checkDailyLimit(ctx.userId, 'vision', pageCount);
+    if (!allowed) {
+      throw new AppError(
+        'RATE_LIMITED',
+        'Daily document vision processing limit reached.',
+      );
+    }
   }
 
   const { jobId } = await startVisionJob(uint8, file.name, pageCount);

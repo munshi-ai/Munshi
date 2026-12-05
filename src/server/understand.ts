@@ -1,7 +1,8 @@
 /**
  * Case state processor and understanding pipeline.
  */
-import { callSarvamLlm } from './sarvam/llm';
+import { callLlm } from './providers/llm';
+import { getActiveAiConfig } from './providers/resolve';
 import {
   buildUnderstandSystemPrompt,
   buildUnderstandUserPrompt,
@@ -17,7 +18,7 @@ import {
 } from '@/contracts';
 import { getDocType } from '@/config/doctypes';
 import { extractContactsFromText, verifyEvidenceSnippet } from './extract';
-import { detectScriptLanguage, translateText } from './sarvam/translate';
+import { detectScriptLanguage, translateText } from './providers/translate';
 import { planWebSearch } from './search/planner';
 import { searchWebForGrounding } from './search';
 import { type Contact } from '@/contracts';
@@ -193,7 +194,10 @@ export async function processUnderstand(
   const safetyMarginTokens = 2000;
   const maxUserTokens = Math.max(
     2000,
-    getModelContextWindow() - maxCompletionTokens - safetyMarginTokens - estimateTokens(systemPrompt),
+    getModelContextWindow(getActiveAiConfig().llm.model) -
+      maxCompletionTokens -
+      safetyMarginTokens -
+      estimateTokens(systemPrompt),
   );
 
   const userPrompt = buildUnderstandUserPrompt({
@@ -210,7 +214,7 @@ export async function processUnderstand(
     maxPromptTokens: maxUserTokens,
   });
 
-  let llmResult = await callSarvamLlm<UnderstandLlmOutput>({
+  let llmResult = await callLlm<UnderstandLlmOutput>({
     messages: [
       { role: 'system', content: systemPrompt },
       { role: 'user', content: userPrompt },
@@ -284,7 +288,7 @@ export async function processUnderstand(
             draftingForSelf,
             maxPromptTokens: maxUserTokens,
           });
-          llmResult = await callSarvamLlm<UnderstandLlmOutput>({
+          llmResult = await callLlm<UnderstandLlmOutput>({
             messages: [
               { role: 'system', content: systemPrompt },
               { role: 'user', content: refreshedPrompt },

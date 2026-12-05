@@ -9,6 +9,7 @@ import {
   fitTextToTokenBudget,
   getModelContextWindow,
 } from '../text-budget';
+import { getActiveAiConfig } from '../providers/resolve';
 import { buildBudgetedDocumentContext } from '../context/builder';
 import { z } from 'zod';
 
@@ -348,7 +349,8 @@ export function buildUnderstandUserPrompt(params: {
     }
   }
 
-  const totalBudget = maxPromptTokens ?? Math.max(4_000, getModelContextWindow() - 6_000);
+  const totalBudget =
+    maxPromptTokens ?? Math.max(4_000, getModelContextWindow(getActiveAiConfig().llm.model) - 6_000);
   const coreReserveTokens = docs.length > 0 || webGroundingContext ? Math.floor(totalBudget * 0.45) : totalBudget;
   let coreText = coreParts.join('\n\n');
   if (estimateTokens(coreText) > coreReserveTokens) {

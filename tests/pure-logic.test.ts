@@ -1370,3 +1370,88 @@ test('UnderstandLlmOutputSchema & WebSearchPlanSchema normalize partial/null fie
   assert.equal(planParsed.needsSearch, true);
   assert.equal(planParsed.targetEntity, undefined);
 });
+
+test('BYOK crypto: encryptSecret / decryptSecret round-trip and maskApiKey', async () => {
+  const { encryptSecret, decryptSecret, maskApiKey } = await import('../src/server/providers/crypto.ts');
+  const secret = 'sk-proj-test-key-1234567890abcdef';
+  const encrypted = encryptSecret(secret);
+  assert.notEqual(encrypted.data, secret);
+  assert.equal(decryptSecret(encrypted), secret);
+  assert.equal(maskApiKey(secret), 'sk-p••••cdef');
+  assert.equal(maskApiKey('short'), '••••••••');
+  assert.equal(maskApiKey(''), null);
+});
+
+test('Providers catalog: context windows resolve across Gemini, OpenAI, DeepSeek, and Sarvam', async () => {
+  const { getKnownModelContextWindow } = await import('../src/config/providers.ts');
+  assert.equal(getKnownModelContextWindow('gemini-2.5-flash'), 1_000_000);
+  assert.equal(getKnownModelContextWindow('gpt-4o-mini'), 128_000);
+  assert.equal(getKnownModelContextWindow('deepseek-chat'), 64_000);
+  assert.equal(getKnownModelContextWindow('sarvam-105b-conversations'), 32_000);
+});
+
+test('Token efficiency: deterministic command shortcuts, target role inference, and block patch merging', async () => {
+  const { tryDeterministicCommand, inferTargetRolesFromInstruction } = await import('../src/server/command.ts');
+  const { mergePatchedDraftBlocks } = await import('../src/server/draft.ts');
+  const { buildDraftPrompt } = await import('../src/server/prompts/draft.ts');
+
+  assert.deepEqual(tryDeterministicCommand('Undo last change'), { intent: 'UNDO' });
+  assert.deepEqual(tryDeterministicCommand('Export PDF!'), { intent: 'EXPORT' });
+  assert.deepEqual(tryDeterministicCommand('Translate to Hindi'), {
+    intent: 'TRANSLATE',
+    targetLang: 'hi-IN',
+  });
+  assert.equal(tryDeterministicCommand('Change the date to 15 December'), null);
+
+  assert.deepEqual(inferTargetRolesFromInstruction('Change the date to 15 December'), ['date']);
+  assert.deepEqual(inferTargetRolesFromInstruction('Rewrite everything from scratch'), []);
+
+  const existing = [
+    { id: 'b1', role: 'date' as const, text: '01 Dec 2026', evidenceIds: [], grounding: 'verified' as const },
+    { id: 'b2', role: 'body' as const, text: 'Original body', evidenceIds: ['e1'], grounding: 'verified' as const },
+    { id: 'b3', role: 'disclaimer' as const, text: 'Legal note', evidenceIds: [], grounding: 'verified' as const, locked: true },
+  ];
+  const patched = [
+    { id: 'b_new', role: 'date' as const, text: '15 Dec 2026', evidenceIds: [], grounding: 'verified' as const },
+  ];
+  const merged = mergePatchedDraftBlocks(existing, patched);
+  assert.equal(merged.blocks[0].text, '15 Dec 2026');
+  assert.equal(merged.blocks[1].id, 'b2');
+  assert.equal(merged.blocks[1].text, 'Original body');
+  assert.equal(merged.blocks[2].locked, true);
+  assert.deepEqual(merged.changedBlockIds, ['b_new']);
+
+  const { userPrompt } = buildDraftPrompt({
+    caseState: {
+      caseId: 'c1',
+      docType: 'grievance',
+      inputLang: 'en-IN',
+      segments: [],
+      docs: [{ id: 'd1', name: 'bill.pdf', pages: 1, markdown: 'SECRET_ATTACHMENT_TEXT' }],
+      facts: [{ key: 'ref', label: 'Ref', value: 'REF-1', status: 'confirmed', evidenceIds: [] }],
+      evidence: [],
+      missingFacts: [],
+      conflicts: [],
+      contacts: [],
+      round: 0,
+    },
+    letterLang: 'en-IN',
+    tone: { id: 'formal' },
+    params: {},
+    today: '2026-12-05',
+    instruction: 'Change the date to 15 December 2026',
+    currentDraft: {
+      caseId: 'c1',
+      version: 1,
+      lang: 'en-IN',
+      docType: 'grievance',
+      layout: 'letter',
+      tone: { id: 'formal' },
+      blocks: existing,
+    },
+    senderProfile: { fullName: 'Asha Devi', email: 'asha@example.com' },
+  });
+  assert.ok(!userPrompt.includes('SECRET_ATTACHMENT_TEXT'), 'Simple date edit must omit attachment context');
+  assert.ok(!userPrompt.includes('SENDER PROFILE'), 'Simple date edit must omit sender profile');
+  assert.ok(!userPrompt.includes('Original body'), 'Targeted date edit must omit unaffected body block');
+});
