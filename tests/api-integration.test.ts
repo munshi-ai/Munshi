@@ -1330,3 +1330,183 @@ test('GET /api/health reports feature availability and treats placeholders as un
     process.env.SEARCH_API_KEY = prevSearch;
   }
 });
+
+test('POST /api/command handles deterministic shortcuts with zero upstream LLM calls', async () => {
+  const { POST: commandPost } = await import('../src/app/api/command/route.ts');
+  const testUserHeader = { 'x-test-user': 'user_cmd_test' };
+  const origFetch = globalThis.fetch;
+  let fetchCalled = false;
+  globalThis.fetch = (async () => {
+    fetchCalled = true;
+    throw new Error('fetch should not be called');
+  }) as typeof fetch;
+
+  try {
+    const res = await commandPost(
+      createRequest(
+        'http://localhost:3000/api/command',
+        'POST',
+        {
+          text: 'Translate to Hindi',
+          draft: {
+            caseId: 'c_det',
+            version: 1,
+            lang: 'en-IN',
+            docType: 'general_letter',
+            layout: 'letter',
+            tone: { id: 'formal' },
+            blocks: [{ id: 'b1', role: 'body', text: 'Hello', evidenceIds: [], grounding: 'verified' }],
+          },
+          case: {
+            caseId: 'c_det',
+            docType: 'general_letter',
+            docTypeSource: 'user',
+            inputLang: 'en-IN',
+            segments: [],
+            docs: [],
+            params: {},
+            facts: [],
+            evidence: [],
+            missing: [],
+            conflicts: [],
+            contacts: [],
+            round: 0,
+          },
+        },
+        testUserHeader,
+      ),
+    );
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.intent, 'TRANSLATE');
+    assert.equal(data.targetLang, 'hi-IN');
+    assert.equal(fetchCalled, false);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('BYOK X-Munshi-Ai-Config header routes /api/translate to Google Translate and /api/draft to OpenAI', async () => {
+  const { POST: translatePost } = await import('../src/app/api/translate/route.ts');
+  const { POST: draftPost } = await import('../src/app/api/draft/route.ts');
+  const { setSessionResolverForTesting } = await import('../src/server/middleware.ts');
+  setSessionResolverForTesting(async () => ({
+    userId: `user_byok_${Date.now()}`,
+    userEmail: 'byok@example.com',
+  }));
+  const testUserHeader = { 'x-test-user': 'user_byok_test' };
+  const origFetch = globalThis.fetch;
+  const calledUrls: string[] = [];
+  let seenAuthHeader = '';
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    calledUrls.push(url);
+    const headers = new Headers(init?.headers || {});
+    if (headers.get('Authorization')) {
+      seenAuthHeader = headers.get('Authorization') || '';
+    }
+
+    if (url.includes('translation.googleapis.com')) {
+      return new Response(
+        JSON.stringify({ data: { translations: [{ translatedText: 'नमस्ते' }] } }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+
+    if (url.includes('api.openai.com')) {
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  blocks: [{ role: 'body', text: 'Updated via OpenAI BYOK' }],
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+
+    throw new Error(`Unexpected URL: ${url}`);
+  }) as typeof fetch;
+
+  try {
+    const aiHeader = Buffer.from(
+      JSON.stringify({
+        preferences: {
+          llmProvider: 'openai',
+          llmModel: 'gpt-4o-mini',
+          translateProvider: 'google',
+        },
+        keys: {
+          openai: 'sk-test-openai-byok',
+          google: 'AIza-test-google-byok',
+        },
+      }),
+    ).toString('base64');
+
+    const trRes = await translatePost(
+      createRequest(
+        'http://localhost:3000/api/translate',
+        'POST',
+        {
+          draft: {
+            caseId: 'c_byok',
+            version: 1,
+            lang: 'en-IN',
+            docType: 'general_letter',
+            layout: 'letter',
+            tone: { id: 'formal' },
+            blocks: [{ id: 'b1', role: 'body', text: 'Hello', evidenceIds: [], grounding: 'verified' }],
+          },
+          targetLang: 'hi-IN',
+        },
+        { ...testUserHeader, 'x-munshi-ai-config': aiHeader },
+      ),
+    );
+    assert.equal(trRes.status, 200);
+    const trBody = await trRes.json();
+    assert.equal(trBody.blocks[0].text, 'नमस्ते');
+    assert.ok(calledUrls.some((u) => u.includes('translation.googleapis.com')));
+
+    const drRes = await draftPost(
+      createRequest(
+        'http://localhost:3000/api/draft',
+        'POST',
+        {
+          case: {
+            caseId: 'c_byok',
+            docType: 'general_letter',
+            docTypeSource: 'user',
+            inputLang: 'en-IN',
+            segments: [{ id: 's1', text: 'Write a short note', lang: 'en-IN', startMs: 0, endMs: 1000 }],
+            docs: [],
+            params: {},
+            facts: [],
+            evidence: [],
+            missing: [],
+            conflicts: [],
+            contacts: [],
+            round: 0,
+          },
+          letterLang: 'en-IN',
+          tone: { id: 'formal' },
+          params: {},
+          today: '2026-12-05',
+        },
+        { ...testUserHeader, 'x-munshi-ai-config': aiHeader },
+      ),
+    );
+    assert.equal(drRes.status, 200);
+    const ndjson = await drRes.text();
+    assert.ok(ndjson.includes('Updated via OpenAI BYOK'));
+    assert.ok(calledUrls.some((u) => u.includes('api.openai.com')));
+    assert.equal(seenAuthHeader, 'Bearer sk-test-openai-byok');
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

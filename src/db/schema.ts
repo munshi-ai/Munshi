@@ -9,7 +9,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import type { CaseState, Draft, Prefs } from '@/contracts';
+import type { AiProviderPreferences, CaseState, Draft, Prefs } from '@/contracts';
 
 // ── 1. Better Auth Core Tables ───────────────────────────────────────────────
 
@@ -120,3 +120,15 @@ export const cases = pgTable(
     index('cases_user_list_idx').on(t.userId, t.isPinned.desc(), t.updatedAt.desc()),
   ],
 );
+
+export const userAiConfigs = pgTable('user_ai_configs', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  preferencesJson: jsonb('preferences_json').$type<AiProviderPreferences>().notNull(),
+  encryptedKeysJson: jsonb('encrypted_keys_json')
+    .$type<Record<string, { iv: string; tag: string; data: string }>>()
+    .notNull()
+    .default({}),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});

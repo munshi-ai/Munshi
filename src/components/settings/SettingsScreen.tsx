@@ -14,6 +14,7 @@ import {
 import { Button } from '@/components/ui/Button';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
 import { HeaderControls } from '@/components/common/HeaderControls';
+import { AiProvidersSection } from './AiProvidersSection';
 
 interface SettingsGroupProps {
   title: string;
@@ -319,7 +320,10 @@ export const SettingsScreen: React.FC = () => {
           </SettingsRow>
         </SettingsGroup>
 
-        {/* 3. Workspace Storage */}
+        {/* 3. AI Providers & API Keys */}
+        <AiProvidersSection />
+
+        {/* 4. Workspace Storage */}
         <SettingsGroup title="Workspace Storage">
           <SettingsRow
             title={t('settings.clear_data', prefs.uiLang)}

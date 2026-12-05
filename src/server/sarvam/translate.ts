@@ -82,6 +82,7 @@ export async function translateText(
   sourceLang: string,
   targetLang: string,
   signal?: AbortSignal,
+  apiKey?: string,
 ): Promise<string> {
   if (!text || !text.trim()) return text;
 
@@ -115,7 +116,7 @@ export async function translateText(
         model: 'mayura:v1',
       }),
     },
-    { timeoutMs: 30_000, signal },
+    { timeoutMs: 30_000, signal, apiKey },
   );
 
   return res.translated_text || text;
@@ -127,6 +128,13 @@ export async function translateDraft(
   options?: {
     signal?: AbortSignal;
     onBlock?: (block: DraftBlock, index: number, total: number) => void;
+    apiKey?: string;
+    textTranslator?: (
+      text: string,
+      source: string,
+      target: string,
+      signal?: AbortSignal,
+    ) => Promise<string>;
   },
 ): Promise<Draft> {
   if (!isTranslateSupported(targetLang)) {
@@ -177,13 +185,17 @@ export async function translateDraft(
         if (!line.trim()) {
           translatedLines.push('');
         } else {
-          const transLine = await translateText(line, effectiveSource, targetLang, options?.signal);
+          const transLine = options?.textTranslator
+            ? await options.textTranslator(line, effectiveSource, targetLang, options?.signal)
+            : await translateText(line, effectiveSource, targetLang, options?.signal, options?.apiKey);
           translatedLines.push(transLine);
         }
       }
       translatedText = translatedLines.join('\n');
     } else {
-      translatedText = await translateText(block.text, effectiveSource, targetLang, options?.signal);
+      translatedText = options?.textTranslator
+        ? await options.textTranslator(block.text, effectiveSource, targetLang, options?.signal)
+        : await translateText(block.text, effectiveSource, targetLang, options?.signal, options?.apiKey);
     }
 
     // Grounding check: verify that identifiers survived

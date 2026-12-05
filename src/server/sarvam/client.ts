@@ -18,6 +18,7 @@ export interface SarvamRequestOptions {
   timeoutMs?: number;
   retries?: number;
   signal?: AbortSignal;
+  apiKey?: string;
 }
 
 function getApiKey(): string {
@@ -40,7 +41,7 @@ export async function sarvamFetch<T = unknown>(
   init: RequestInit,
   options: SarvamRequestOptions = {},
 ): Promise<T> {
-  const apiKey = getApiKey();
+  const apiKey = options.apiKey || getApiKey();
   const url = endpoint.startsWith('http') ? endpoint : `${SARVAM_BASE_URL}${endpoint}`;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const maxRetries = options.retries ?? MAX_RETRIES;

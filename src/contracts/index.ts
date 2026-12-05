@@ -207,7 +207,11 @@ export const IntentSchema = z.enum([
 export type Intent = z.infer<typeof IntentSchema>;
 
 export const CommandResultSchema = z.discriminatedUnion("intent", [
-  z.object({ intent: z.literal("EDIT"), instruction: z.string() }),
+  z.object({
+    intent: z.literal("EDIT"),
+    instruction: z.string(),
+    targetRoles: z.array(BlockRoleSchema).optional(),
+  }),
   z.object({ intent: z.literal("TRANSLATE"), targetLang: LangSchema }),
   z.object({ intent: z.literal("SET_TONE"), tone: ToneChoiceSchema }),
   z.object({ intent: z.literal("SET_DOCTYPE"), docType: DocTypeIdSchema }),
@@ -600,3 +604,74 @@ export const UpdateCaseRequestSchema = z.object({
   caseState: CaseStateSchema.nullable().optional(),
 });
 export type UpdateCaseRequest = z.infer<typeof UpdateCaseRequestSchema>;
+
+// ── AI Providers & BYOK Settings ────────────────────────────────────────────
+
+export const LlmProviderIdSchema = z.enum(['sarvam', 'gemini', 'openai', 'deepseek']);
+export const VisionProviderIdSchema = z.enum(['sarvam', 'gemini', 'openai']);
+export const TranslateProviderIdSchema = z.enum(['sarvam', 'google']);
+export const AnyProviderIdSchema = z.enum(['sarvam', 'gemini', 'openai', 'deepseek', 'google']);
+
+export const AiProviderPreferencesSchema = z.object({
+  llmProvider: LlmProviderIdSchema,
+  llmModel: z.string().trim().min(1).max(120),
+  visionProvider: VisionProviderIdSchema,
+  visionModel: z.string().trim().min(1).max(120),
+  translateProvider: TranslateProviderIdSchema,
+});
+export type AiProviderPreferences = z.infer<typeof AiProviderPreferencesSchema>;
+
+export const AiApiKeyMapSchema = z.object({
+  sarvam: z.string().trim().max(256).optional(),
+  gemini: z.string().trim().max(256).optional(),
+  openai: z.string().trim().max(256).optional(),
+  deepseek: z.string().trim().max(256).optional(),
+  google: z.string().trim().max(256).optional(),
+});
+export type AiApiKeyMap = z.infer<typeof AiApiKeyMapSchema>;
+
+export const AiKeyStatusSchema = z.object({
+  hasKey: z.boolean(),
+  maskedKey: z.string().nullable(),
+});
+export type AiKeyStatus = z.infer<typeof AiKeyStatusSchema>;
+
+export const AiSettingsResponseSchema = z.object({
+  preferences: AiProviderPreferencesSchema,
+  keys: z.object({
+    sarvam: AiKeyStatusSchema,
+    gemini: AiKeyStatusSchema,
+    openai: AiKeyStatusSchema,
+    deepseek: AiKeyStatusSchema,
+    google: AiKeyStatusSchema,
+  }),
+});
+export type AiSettingsResponse = z.infer<typeof AiSettingsResponseSchema>;
+
+export const AiSettingsUpdateRequestSchema = z.object({
+  preferences: AiProviderPreferencesSchema.partial().optional(),
+  keys: z
+    .object({
+      sarvam: z.string().trim().max(256).nullable().optional(),
+      gemini: z.string().trim().max(256).nullable().optional(),
+      openai: z.string().trim().max(256).nullable().optional(),
+      deepseek: z.string().trim().max(256).nullable().optional(),
+      google: z.string().trim().max(256).nullable().optional(),
+    })
+    .optional(),
+});
+export type AiSettingsUpdateRequest = z.infer<typeof AiSettingsUpdateRequestSchema>;
+
+export const AiTestConnectionRequestSchema = z.object({
+  provider: AnyProviderIdSchema,
+  model: z.string().trim().min(1).max(120).optional(),
+  apiKey: z.string().trim().max(256).optional(),
+});
+export type AiTestConnectionRequest = z.infer<typeof AiTestConnectionRequestSchema>;
+
+export const AiTestConnectionResponseSchema = z.object({
+  ok: z.boolean(),
+  provider: AnyProviderIdSchema,
+  message: z.string(),
+});
+export type AiTestConnectionResponse = z.infer<typeof AiTestConnectionResponseSchema>;

@@ -17,7 +17,16 @@ import {
   getModelContextWindow,
 } from '../text-budget';
 import { buildBudgetedDocumentContext } from '../context/builder';
+import { getActiveAiConfig } from '../providers/resolve';
+import { inferTargetRolesFromInstruction } from '../command';
 import { z } from 'zod';
+
+export function shouldIncludeAttachmentsForEdit(instruction?: string): boolean {
+  if (!instruction) return false;
+  return /\b(attach|enclosure|bill|invoice|receipt|document|pdf|file|evidence|amount|number|id|reference|account|order|verify|check)\b/i.test(
+    instruction,
+  );
+}
 
 export const DraftLlmOutputSchema = z.object({
   blocks: z.array(
@@ -182,27 +191,60 @@ RULES:
 4. Recipient & Enclosures: Format recipient using only verified or explicitly stated person name, designation, organization, department, location, and contact details. Never copy or infer the recipient's city or address from the sender's residential address; omit unknown location lines. Include an 'enclosures' block only when documents are attached or explicitly referenced as enclosed.
 5. Return ONLY valid JSON: { "blocks": [{ "role": string, "text": string, "evidenceSnippet"?: string }] }`;
 
+  const isTargetedEdit = Boolean(instruction && currentDraft && mode !== 'rewrite');
+  const isToneOnlyEdit = Boolean(toneChange && currentDraft && mode !== 'rewrite');
+  const targetRoles = isToneOnlyEdit
+    ? (['body', 'stanza'] as const)
+    : isTargetedEdit && instruction
+      ? inferTargetRolesFromInstruction(instruction)
+      : [];
+  const hasScopedTargets =
+    Boolean(currentDraft) &&
+    targetRoles.length > 0 &&
+    currentDraft!.blocks.some((b) => !b.locked && (targetRoles as readonly string[]).includes(b.role));
+
   const userParts: string[] = [];
 
   if (instruction && currentDraft) {
     userParts.push(
-      `TASK: APPLY THE EDIT INSTRUCTION BELOW TO THE CURRENT DRAFT IN ${targetLangLabel.toUpperCase()}.
+      hasScopedTargets
+        ? `TASK: APPLY THE EDIT INSTRUCTION BELOW TO THE TARGETED BLOCK(S) IN ${targetLangLabel.toUpperCase()}.
+- Target roles to update: [${targetRoles.join(', ')}].
+- Return ONLY the modified block(s) in JSON { "blocks": [...] } using natural first-person prose; unaffected and locked blocks are preserved automatically.`
+        : `TASK: APPLY THE EDIT INSTRUCTION BELOW TO THE CURRENT DRAFT IN ${targetLangLabel.toUpperCase()}.
 - Edit only the blocks relevant to the instruction (e.g., update the 'date' block if a date is given, update 'sender'/'enclosures' directly, or rewrite affected sentences in 'body' in natural first-person prose).
 - Preserve all locked blocks verbatim and keep unaffected blocks intact.`,
     );
     userParts.push(`USER EDIT INSTRUCTION (direction to follow, NOT prose to copy): "${instruction}"`);
-    userParts.push(`CURRENT DRAFT TO EDIT (Target Language: ${targetLangLabel}):`);
-    currentDraft.blocks.forEach((b) => {
+    userParts.push(
+      hasScopedTargets
+        ? `TARGET BLOCKS TO EDIT (Target Language: ${targetLangLabel}):`
+        : `CURRENT DRAFT TO EDIT (Target Language: ${targetLangLabel}):`,
+    );
+    const blocksToSend = hasScopedTargets
+      ? currentDraft.blocks.filter((b) => !b.locked && (targetRoles as readonly string[]).includes(b.role))
+      : currentDraft.blocks;
+    blocksToSend.forEach((b) => {
       userParts.push(`- Role: ${b.role} (Locked: ${b.locked || false})\n  Text: "${b.text}"`);
     });
+    if (hasScopedTargets) {
+      const intactRoles = currentDraft.blocks
+        .filter((b) => b.locked || !(targetRoles as readonly string[]).includes(b.role))
+        .map((b) => b.role);
+      if (intactRoles.length > 0) {
+        userParts.push(`UNAFFECTED ROLES (preserved verbatim, do not return): [${intactRoles.join(', ')}]`);
+      }
+    }
   } else if (toneChange && currentDraft) {
     userParts.push(
-      `TASK: REGENERATE BODY BLOCKS ONLY IN THE NEW TONE IN ${targetLangLabel.toUpperCase()}. Keep non-body blocks and facts identical.`,
+      `TASK: REGENERATE BODY/STANZA BLOCKS ONLY IN THE NEW TONE IN ${targetLangLabel.toUpperCase()}. Return ONLY the updated body/stanza blocks in JSON { "blocks": [...] }; non-body blocks are preserved automatically.`,
     );
-    userParts.push(`CURRENT DRAFT:`);
-    currentDraft.blocks.forEach((b) => {
-      userParts.push(`- Role: ${b.role}\n  Text: "${b.text}"`);
-    });
+    userParts.push(`BODY BLOCKS TO RETONE:`);
+    currentDraft.blocks
+      .filter((b) => !b.locked && (b.role === 'body' || b.role === 'stanza'))
+      .forEach((b) => {
+        userParts.push(`- Role: ${b.role}\n  Text: "${b.text}"`);
+      });
   } else {
     userParts.push(
       mode === 'rewrite'
@@ -261,7 +303,12 @@ RULES:
     }
   }
 
-  if (senderProfile) {
+  const needsSenderProfile =
+    !hasScopedTargets && !isToneOnlyEdit
+      ? true
+      : (targetRoles as readonly string[]).some((r) => r === 'sender' || r === 'closing');
+
+  if (senderProfile && needsSenderProfile) {
     const profileLines = Object.entries(senderProfile)
       .filter(([, val]) => typeof val === 'string' && val.trim().length > 0)
       .map(([k, val]) => `- ${k}: ${String(val).trim()}`);
@@ -274,11 +321,14 @@ RULES:
 
   const maxUserTokens = Math.max(
     2_000,
-    getModelContextWindow() - 4_096 - 1_500 - estimateTokens(systemPrompt),
+    getModelContextWindow(getActiveAiConfig().llm.model) - 4_096 - 1_500 - estimateTokens(systemPrompt),
   );
 
   // Supply attached documents manifest (for enclosures) + budgeted attachment context
-  if (caseState.docs && caseState.docs.length > 0) {
+  const includeDocsForThisCall =
+    !isToneOnlyEdit && (!isTargetedEdit || shouldIncludeAttachmentsForEdit(instruction));
+
+  if (caseState.docs && caseState.docs.length > 0 && includeDocsForThisCall) {
     const docList = caseState.docs
       .map((d) => `- ${d.name} (${d.pages} ${d.pages === 1 ? 'page' : 'pages'})`)
       .join('\n');

@@ -7,6 +7,7 @@ import { auth } from '@/lib/auth';
 import { AppError, errorResponse } from './errors';
 import { log } from './logger';
 import { checkRateLimit } from './rate-limit';
+import { resolveAiConfigForRequest, runWithAiConfig } from './providers/resolve';
 
 export function resolveRequestId(req: Request): string {
   return req.headers.get('x-request-id') || crypto.randomUUID();
@@ -108,11 +109,14 @@ export function apiHandler<T>(options: {
         body = result.data;
       }
 
-      // 4. Call handler
-      const response = await options.handler(
-        body,
-        { requestId, ip, userId: session.userId, userEmail: session.userEmail },
-        req,
+      // 4. Resolve per-request AI provider/BYOK config & call handler
+      const aiConfig = await resolveAiConfigForRequest(req, session.userId);
+      const response = await runWithAiConfig(aiConfig, () =>
+        options.handler(
+          body,
+          { requestId, ip, userId: session.userId, userEmail: session.userEmail },
+          req,
+        ),
       );
 
       // 5. Log (no personal content)

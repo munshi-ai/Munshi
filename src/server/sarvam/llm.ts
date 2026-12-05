@@ -30,6 +30,7 @@ export interface CallLlmOptions<T> {
   temperature?: number;
   maxTokens?: number;
   model?: string;
+  apiKey?: string;
   signal?: AbortSignal;
   onPlanning?: () => void;
   onContentDelta?: (delta: string, fullContent: string) => void;
@@ -43,12 +44,13 @@ async function makeStreamingChatRequest(options: {
   messages: ChatMessage[];
   temperature: number;
   maxTokens: number;
+  apiKey?: string;
   signal?: AbortSignal;
   onPlanning?: () => void;
   onContentDelta?: (delta: string, fullContent: string) => void;
 }): Promise<string> {
   const { getConfiguredEnv } = await import('../env');
-  const apiKey = getConfiguredEnv('SARVAM_API_KEY');
+  const apiKey = options.apiKey || getConfiguredEnv('SARVAM_API_KEY');
   if (!apiKey) {
     throw new AppError(
       'INTERNAL',
@@ -216,6 +218,7 @@ export async function callSarvamLlm<T = string>(
     temperature = 0.2,
     maxTokens = 2048,
     model = DEFAULT_MODEL,
+    apiKey,
     signal,
     onPlanning,
     onContentDelta,
@@ -231,6 +234,7 @@ export async function callSarvamLlm<T = string>(
         messages: msgs,
         temperature,
         maxTokens: effectiveMaxTokens,
+        apiKey,
         signal,
         onPlanning,
         onContentDelta,
@@ -251,7 +255,7 @@ export async function callSarvamLlm<T = string>(
           max_tokens: effectiveMaxTokens,
         }),
       },
-      { timeoutMs: 40_000, signal },
+      { timeoutMs: 40_000, signal, apiKey },
     );
 
     const choice = res.choices?.[0];
